@@ -28,6 +28,20 @@ export function migrateSave(raw: unknown): GameState | null {
     incomingOffers: data.incomingOffers ?? [],
     ledger: data.ledger ?? [],
     calendar: data.calendar ?? [],
+    openWorld: data.openWorld ?? {
+      nitroLevel: 1,
+      carPaintColor: null,
+      wantedStars: 0,
+      stuntsLanded: 0,
+      maxAirtimeSec: 0,
+      topSpeedKmh: 0,
+      racesWon: 0,
+      collectiblesFound: 0,
+      vipRidesCompleted: 0,
+      streetGoalsScored: 0,
+      speedTrapsTriggered: 0,
+      radioStation: 'off',
+    },
   };
   return migrated;
 }

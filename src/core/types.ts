@@ -430,6 +430,24 @@ export interface ClockState {
   weather: WeatherType;
 }
 
+export type RadioStation = 'off' | 'stadium' | 'chill' | 'synth';
+export type VehicleMode = 'foot' | 'car' | 'heli' | 'boat';
+
+export interface OpenWorldStats {
+  nitroLevel: number; // 1-3
+  carPaintColor: string | null;
+  wantedStars: number; // 0-5
+  stuntsLanded: number;
+  maxAirtimeSec: number;
+  topSpeedKmh: number;
+  racesWon: number;
+  collectiblesFound: number;
+  vipRidesCompleted: number;
+  streetGoalsScored: number;
+  speedTrapsTriggered: number;
+  radioStation: RadioStation;
+}
+
 export interface GameState {
   version: number;
   createdAt: number;
@@ -474,6 +492,7 @@ export interface GameState {
   pendingCrisis: CrisisEvent | null;
   lastCrisisDay: number;
   settings: GameSettings;
+  openWorld: OpenWorldStats;
 }
 
 export interface SaveSlotMeta {

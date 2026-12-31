@@ -1,5 +1,5 @@
 import './styles/main.css';
-import type { Currency, GameState, Language, PhoneAppId, StartPath, WorldLandmark } from './core/types';
+import type { Currency, GameState, Language, LocalizedText, PhoneAppId, RadioStation, StartPath, WorldLandmark } from './core/types';
 import {
   UI,
   formatClock,
@@ -11,7 +11,7 @@ import {
 import { formatMoney } from './core/currency';
 import { SoundEngine } from './core/audio';
 import { hasAnySave, loadLatestSave, saveToSlot } from './core/saveManager';
-import { LANDMARKS, STARTER_CLUB_OPTIONS, createNewGameState } from './data/worldData';
+import { GARAGE_PAINT_SWATCHES, LANDMARKS, STARTER_CLUB_OPTIONS, createNewGameState } from './data/worldData';
 import {
   advanceGameTime,
   getNextPlayerFixture,
@@ -20,12 +20,19 @@ import {
   resolveCrisis,
   type SimToast,
 } from './game/simulation';
-import { AgroiseWorld3D } from './game/world3d';
+import { AgroiseWorld3D, type WorldTelemetry } from './game/world3d';
 import { drawCityMap } from './ui/mapCanvas';
 import { PhoneOverlay } from './ui/phoneUI';
 import { MatchdayViewer } from './ui/matchdayUI';
 
 const SUIT_COLORS = ['#1e3a5f', '#0f172a', '#065f46', '#7c2d12', '#78350f'];
+const RADIO_ORDER: RadioStation[] = ['off', 'stadium', 'chill', 'synth'];
+const RADIO_LABELS: Record<RadioStation, string> = {
+  off: 'OFF',
+  stadium: '🏟️ Stadium',
+  chill: '🌴 Chill',
+  synth: '⚡ Synth',
+};
 
 class AgroiseApp {
   private root: HTMLElement;
@@ -39,11 +46,14 @@ class AgroiseApp {
   private state: GameState;
   private titleEl: HTMLElement | null = null;
   private busEl: HTMLElement | null = null;
+  private garageEl: HTMLElement | null = null;
   private crisisEl: HTMLElement | null = null;
+  private controlsEl: HTMLElement | null = null;
   private promptEl: HTMLButtonElement | null = null;
   private minimapCanvas: HTMLCanvasElement | null = null;
   private lastInteractLabel: string | null = null;
   private lastInteractSub: string | undefined;
+  private lastTelemetry: WorldTelemetry | null = null;
   private clockTimer: number | null = null;
   private autosaveTimer: number | null = null;
 
@@ -93,6 +103,18 @@ class AgroiseApp {
       onFootstep: (sprinting) => this.audio.playFootstep(sprinting),
       onJump: () => this.audio.playJump(),
       onEngineUpdate: (active, ratio) => this.audio.updateEngine(active, ratio),
+      onHeliUpdate: (active, ratio) => this.audio.updateHeli(active, ratio),
+      onDriftUpdate: (active) => this.audio.updateDrift(active),
+      onNitroUpdate: (active) => this.audio.updateNitro(active),
+      onSirenUpdate: (active) => this.audio.updateSiren(active),
+      onHorn: () => {
+        this.audio.unlock();
+        this.audio.playHorn();
+      },
+      onCycleRadio: () => this.cycleRadio(),
+      onRewardEvent: (cashEur, repDelta, banner, kind) => this.handleRewardEvent(cashEur, repDelta, banner, kind),
+      onOpenGarage: () => this.showTurboGarage(),
+      onTelemetry: (t) => this.updateTelemetryHUD(t),
     });
 
     this.phone = new PhoneOverlay(this.state, {
@@ -130,8 +152,11 @@ class AgroiseApp {
         else this.openPhone(e.code === 'KeyI' ? 'inventory' : 'messages');
       } else if (e.code === 'KeyM') {
         this.openPhone('map');
-      } else if (e.code === 'Escape' && this.phone.isOpen()) {
-        this.phone.close();
+      } else if (e.code === 'Escape') {
+        if (this.phone.isOpen()) this.phone.close();
+        if (this.garageEl) { this.garageEl.remove(); this.garageEl = null; }
+        if (this.busEl) { this.busEl.remove(); this.busEl = null; }
+        if (this.controlsEl) { this.controlsEl.remove(); this.controlsEl = null; }
       } else if (e.code === 'Digit1') this.openPhone('messages');
       else if (e.code === 'Digit2') this.openPhone('map');
       else if (e.code === 'Digit3') this.openPhone('missions');
@@ -139,6 +164,64 @@ class AgroiseApp {
       else if (e.code === 'Digit5') this.openPhone('inventory');
       else if (e.code === 'Digit6') this.openPhone('goals');
     });
+  }
+
+  private cycleRadio(): void {
+    this.audio.unlock();
+    const cur = this.state.openWorld.radioStation;
+    const next = RADIO_ORDER[(RADIO_ORDER.indexOf(cur) + 1) % RADIO_ORDER.length];
+    this.state.openWorld.radioStation = next;
+    this.audio.setRadioStation(next);
+    const chip = this.hudLayer.querySelector('#hud-radio-btn');
+    if (chip) chip.textContent = `📻 ${RADIO_LABELS[next]}`;
+    this.showEventPopup(
+      { he: `📻 רדיו: ${RADIO_LABELS[next]}`, en: `📻 Radio: ${RADIO_LABELS[next]}` },
+      'checkpoint'
+    );
+  }
+
+  private handleRewardEvent(
+    cashEur: number,
+    repDelta: number,
+    banner: LocalizedText,
+    kind: 'collect' | 'stunt' | 'flash' | 'checkpoint' | 'goal' | 'busted' | 'wanted' | 'evade'
+  ): void {
+    if (cashEur !== 0) {
+      this.state.personalCashEur += cashEur;
+      this.state.ledger.unshift({
+        id: `ow_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        account: 'personal',
+        amountEur: cashEur,
+        label: banner,
+        day: this.state.clock.day,
+      });
+      if (this.state.ledger.length > 60) this.state.ledger.pop();
+    }
+    if (repDelta !== 0) {
+      this.state.reputation = Math.max(0, Math.min(100, this.state.reputation + repDelta));
+    }
+
+    if (kind === 'collect') this.audio.playCollect();
+    else if (kind === 'stunt') this.audio.playStunt();
+    else if (kind === 'flash') this.audio.playFlash();
+    else if (kind === 'checkpoint') this.audio.playCheckpoint();
+    else if (kind === 'goal') this.audio.playGoalRoar();
+    else if (kind === 'busted') this.audio.playBusted();
+    else if (kind === 'evade') this.audio.playMissionComplete();
+    else if (kind === 'wanted') this.audio.playCrisisRing();
+
+    this.showEventPopup(banner, kind);
+    this.refreshHUD();
+  }
+
+  private showEventPopup(text: LocalizedText, kind: string): void {
+    const existing = document.querySelectorAll('.event-popup');
+    if (existing.length > 2) existing[0].remove();
+    const div = document.createElement('div');
+    div.className = `event-popup ${kind}`;
+    div.textContent = lt(text, this.state.settings.language);
+    document.body.appendChild(div);
+    setTimeout(() => div.remove(), 2600);
   }
 
   private showTitleScreen(): void {
@@ -167,7 +250,7 @@ class AgroiseApp {
             </div>
           </div>
           <h1>${lt(UI.titleMain, lang)}</h1>
-          <p class="title-tagline">${lt(UI.tagline, lang)}</p>
+          <p class="title-tagline">${lang === 'he' ? 'עולם פתוח ענק בסגנון GTA: עיר חופית, מסוק, סירת מירוץ, דריפט וניטרו, רמפות פעלולים, משטרה, מרוצי רחוב ובעלות על מועדון כדורגל.' : 'Expanded GTA-inspired open world: coastal city, helicopter, speedboat, drift & nitro, stunt ramps, police chases, street races & football empire.'}</p>
 
           <div style="margin-bottom:14px;">
             <label class="field-label">${lang === 'he' ? 'שם הדמות שלך' : 'Your Character Name'}</label>
@@ -208,37 +291,25 @@ class AgroiseApp {
             <button class="btn btn-primary btn-lg" id="t-start">▶ ${lang === 'he' ? 'התחל לשחק בעולם הפתוח' : 'Enter the Open World'}</button>
             ${hasSave ? `<button class="btn btn-gold btn-lg" id="t-continue">↺ ${lang === 'he' ? 'המשך מהשמירה האחרונה' : 'Continue Saved Game'}</button>` : ''}
           </div>
-          <p style="margin-top:14px;font-size:11.5px;color:var(--text-muted);text-align:center;">
-            ${lang === 'he' ? 'PC: WASD תנועה · עכבר מצלמה · Space קפיצה · E אינטראקציה · F רכב · Tab טלפון ומלאי' : 'PC: WASD Move · Drag Camera · Space Jump · E Interact · F Car · Tab Phone & Inventory'}
+          <p style="margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;">
+            ${lang === 'he' ? 'WASD תנועה · E אינטראקציה · F רכב/מסוק/סירה · Shift ניטרו · C דריפט · V זימון רכב · T מרוץ · J VIP · R רדיו · H צופר' : 'WASD Move · E Interact · F Vehicle/Heli/Boat · Shift Nitro · C Drift · V Summon Car · T Race · J VIP · R Radio · H Horn'}
           </p>
         </div>
       `;
 
-      el.querySelector('#t-name')?.addEventListener('input', (ev) => {
-        nameVal = (ev.target as HTMLInputElement).value;
-      });
+      el.querySelector('#t-name')?.addEventListener('input', (ev) => { nameVal = (ev.target as HTMLInputElement).value; });
       el.querySelector('#t-he')?.addEventListener('click', () => { lang = 'he'; drawTitle(); });
       el.querySelector('#t-en')?.addEventListener('click', () => { lang = 'en'; drawTitle(); });
       el.querySelector('#t-eur')?.addEventListener('click', () => { cur = 'EUR'; drawTitle(); });
       el.querySelector('#t-ils')?.addEventListener('click', () => { cur = 'ILS'; drawTitle(); });
       el.querySelector('#t-self')?.addEventListener('click', () => { startPath = 'self-made'; drawTitle(); });
       el.querySelector('#t-owner')?.addEventListener('click', () => { startPath = 'club-owner'; drawTitle(); });
-      el.querySelector('#t-club')?.addEventListener('change', (ev) => {
-        chosenClubId = (ev.target as HTMLSelectElement).value;
-      });
+      el.querySelector('#t-club')?.addEventListener('change', (ev) => { chosenClubId = (ev.target as HTMLSelectElement).value; });
       el.querySelectorAll<HTMLButtonElement>('[data-suit]').forEach((b) =>
         b.addEventListener('click', () => { suit = b.dataset.suit!; drawTitle(); })
       );
       el.querySelector('#t-start')?.addEventListener('click', () => {
-        const next = createNewGameState({
-          playerName: nameVal,
-          startPath,
-          chosenClubId,
-          language: lang,
-          currency: cur,
-          suitColor: suit,
-        });
-        this.beginGame(next);
+        this.beginGame(createNewGameState({ playerName: nameVal, startPath, chosenClubId, language: lang, currency: cur, suitColor: suit }));
       });
       el.querySelector('#t-continue')?.addEventListener('click', () => {
         const loaded = loadLatestSave();
@@ -257,6 +328,7 @@ class AgroiseApp {
     this.titleEl = null;
     this.state = newState;
     this.applyDirection();
+    this.audio.setRadioStation(this.state.openWorld.radioStation);
     this.world.syncState(this.state);
     this.phone.updateState(this.state);
     this.world.setTitleMode(false);
@@ -266,8 +338,8 @@ class AgroiseApp {
     this.showToast({
       kind: 'success',
       text: {
-        he: `ברוך הבא לא גרויסע מנג׳ר, ${this.state.player.name}!`,
-        en: `Welcome to Agroise Manager, ${this.state.player.name}!`,
+        he: `ברוך הבא לעיר הגדולה, ${this.state.player.name}! לחץ ? לכל הפקודות.`,
+        en: `Welcome to the metropolis, ${this.state.player.name}! Press ? for all controls.`,
       },
     });
   }
@@ -275,6 +347,7 @@ class AgroiseApp {
   private loadGameState(newState: GameState): void {
     this.state = newState;
     this.applyDirection();
+    this.audio.setRadioStation(this.state.openWorld.radioStation);
     this.world.syncState(this.state);
     this.phone.updateState(this.state);
     this.phone.close();
@@ -285,39 +358,25 @@ class AgroiseApp {
   private startLoops(): void {
     if (this.clockTimer) clearInterval(this.clockTimer);
     if (this.autosaveTimer) clearInterval(this.autosaveTimer);
-
-    // 1 real second = 2 in-game minutes -> natural day/night flow
     this.clockTimer = window.setInterval(() => {
       if (!this.state.started || this.phone.isOpen()) return;
-      const toasts = advanceGameTime(this.state, 2);
-      toasts.forEach((t) => this.showToast(t));
-      if (this.state.pendingCrisis && !this.crisisEl) {
-        this.showCrisisModal();
-      }
+      advanceGameTime(this.state, 2).forEach((t) => this.showToast(t));
+      if (this.state.pendingCrisis && !this.crisisEl) this.showCrisisModal();
       this.refreshHUD();
       this.updateAmbience();
     }, 1000);
-
-    // Reliable autosave every 25 seconds
     this.autosaveTimer = window.setInterval(() => {
-      if (this.state.started) {
-        saveToSlot(this.state, 'auto');
-      }
+      if (this.state.started) saveToSlot(this.state, 'auto');
     }, 25_000);
   }
 
   private updateAmbience(): void {
-    if (this.state.player.interior !== 'none') {
-      this.audio.updateAmbience('interior');
-    } else if (this.state.clock.weather === 'rain') {
-      this.audio.updateAmbience('rain');
-    } else if (Math.hypot(this.state.player.x + 30, this.state.player.z + 32) < 36) {
-      this.audio.updateAmbience('stadium');
-    } else if (Math.hypot(this.state.player.x + 100, this.state.player.z + 94) < 32) {
-      this.audio.updateAmbience('secret');
-    } else {
-      this.audio.updateAmbience('city');
-    }
+    if (this.state.player.interior !== 'none') this.audio.updateAmbience('interior');
+    else if (this.state.clock.weather === 'rain') this.audio.updateAmbience('rain');
+    else if (this.state.player.z > 130) this.audio.updateAmbience('beach');
+    else if (Math.hypot(this.state.player.x + 30, this.state.player.z + 32) < 38) this.audio.updateAmbience('stadium');
+    else if (Math.hypot(this.state.player.x + 100, this.state.player.z + 94) < 32) this.audio.updateAmbience('secret');
+    else this.audio.updateAmbience('city');
   }
 
   private renderHUD(): void {
@@ -327,15 +386,6 @@ class AgroiseApp {
     const club = getOwnedClub(s);
     const unread = s.messages.filter((m) => !m.read).length;
     const mission = s.missions.find((m) => m.id === s.trackedMissionId && m.status === 'active');
-
-    let distText = '';
-    if (mission?.targetLandmarkId) {
-      const lm = LANDMARKS.find((l) => l.id === mission.targetLandmarkId);
-      if (lm) {
-        const d = Math.round(Math.hypot(s.player.x - lm.x, s.player.z - lm.z));
-        distText = ` · ${d}m`;
-      }
-    }
 
     const touchCls =
       s.settings.touchControls === 'on'
@@ -359,25 +409,45 @@ class AgroiseApp {
             <small>${club ? club.shortCode : lt(UI.clubCash, lang)}</small>
             <span id="hud-c-cash">${club ? formatMoney(club.budgetEur, cur, true, lang) : lt(UI.noClub, lang)}</span>
           </div>
+          <button class="hud-pill" id="hud-radio-btn" style="cursor:pointer;">📻 ${RADIO_LABELS[s.openWorld.radioStation]}</button>
           <button class="hud-pill" id="hud-mute" style="cursor:pointer;">${s.settings.muted ? '🔇' : '🔊'}</button>
+          <button class="hud-pill" id="hud-help" style="cursor:pointer;">?</button>
           <button class="hud-pill" id="hud-lang" style="cursor:pointer;">${lang === 'he' ? 'EN' : 'עב'}</button>
         </div>
 
         <div class="minimap-wrap">
+          <div class="wanted-bar" id="hud-wanted" style="display:none;"></div>
           <div class="minimap-box" id="hud-minimap-btn" title="${lang === 'he' ? 'פתח מפת Waze' : 'Open Waze Map'}">
             <canvas id="hud-minimap" width="144" height="144"></canvas>
+          </div>
+          <div class="gta-quick-bar">
+            <button class="quick-chip" id="qc-car">🚗 ${lang === 'he' ? 'זמן רכב' : 'Car'} (V)</button>
+            <button class="quick-chip" id="qc-race">🏁 ${lang === 'he' ? 'מרוץ' : 'Race'} (T)</button>
+            <button class="quick-chip" id="qc-vip">🚕 VIP (J)</button>
+            <button class="quick-chip" id="qc-heli">🚁 ${lang === 'he' ? 'מסוק' : 'Heli'}</button>
           </div>
         </div>
       </div>
 
+      <div class="activity-banner" id="hud-activity" style="display:none;"></div>
+
       ${
         mission
           ? `<div class="mission-chip" id="hud-mission-chip">
-               <strong>🎯 ${lt(mission.title, lang)}${distText}</strong>
+               <strong>🎯 ${lt(mission.title, lang)}</strong>
                <span>${lt(mission.actionHint, lang)}</span>
              </div>`
           : ''
       }
+
+      <div class="speedo-panel" id="hud-speedo" style="display:none;">
+        <div class="row-between">
+          <span class="tag gold" id="spd-mode">CAR</span>
+          <span style="font-size:11px;color:#7dd3fc;" id="spd-alt"></span>
+        </div>
+        <div class="speedo-value"><span id="spd-val">0</span><small>km/h</small></div>
+        <div class="nitro-bar"><div class="nitro-fill" id="spd-nitro" style="width:100%;"></div></div>
+      </div>
 
       <button class="interact-prompt" id="hud-interact" style="display:none;"></button>
 
@@ -389,7 +459,9 @@ class AgroiseApp {
           <button class="touch-btn" id="t-btn-e">E</button>
           <button class="touch-btn" id="t-btn-jump">⬆</button>
           <button class="touch-btn" id="t-btn-car">🚗</button>
-          <button class="touch-btn" id="t-btn-run">⚡</button>
+          <button class="touch-btn" id="t-btn-run">NITRO</button>
+          <button class="touch-btn" id="t-btn-drift">DRIFT</button>
+          <button class="touch-btn" id="t-btn-horn">📣</button>
         </div>
       </div>
 
@@ -409,6 +481,15 @@ class AgroiseApp {
 
     this.hudLayer.querySelector('#hud-minimap-btn')?.addEventListener('click', () => this.openPhone('map'));
     this.hudLayer.querySelector('#hud-mission-chip')?.addEventListener('click', () => this.openPhone('missions'));
+    this.hudLayer.querySelector('#hud-radio-btn')?.addEventListener('click', () => this.cycleRadio());
+    this.hudLayer.querySelector('#hud-help')?.addEventListener('click', () => this.toggleControlsDrawer());
+    this.hudLayer.querySelector('#qc-car')?.addEventListener('click', () => this.world.summonCar());
+    this.hudLayer.querySelector('#qc-race')?.addEventListener('click', () => this.world.startStreetRace());
+    this.hudLayer.querySelector('#qc-vip')?.addEventListener('click', () => this.world.startVipRide());
+    this.hudLayer.querySelector('#qc-heli')?.addEventListener('click', () => {
+      this.world.teleportNear('helipad');
+      this.showToast({ kind: 'info', text: { he: 'הגעת למנחת! לחץ E כדי להמריא.', en: 'Arrived at Helipad! Press E to fly.' } });
+    });
     this.hudLayer.querySelector('#hud-mute')?.addEventListener('click', () => {
       this.state.settings.muted = !this.state.settings.muted;
       this.audio.setMuted(this.state.settings.muted);
@@ -427,6 +508,60 @@ class AgroiseApp {
 
     this.bindTouchControls();
     this.updateInteractPrompt(this.lastInteractLabel, this.lastInteractSub);
+    if (this.lastTelemetry) this.updateTelemetryHUD(this.lastTelemetry);
+  }
+
+  private updateTelemetryHUD(t: WorldTelemetry): void {
+    this.lastTelemetry = t;
+    const speedo = this.hudLayer.querySelector('#hud-speedo') as HTMLElement | null;
+    if (speedo) {
+      if (t.mode === 'foot') {
+        speedo.style.display = 'none';
+      } else {
+        speedo.style.display = 'flex';
+        const val = this.hudLayer.querySelector('#spd-val');
+        const nitro = this.hudLayer.querySelector('#spd-nitro') as HTMLElement | null;
+        const modeEl = this.hudLayer.querySelector('#spd-mode');
+        const altEl = this.hudLayer.querySelector('#spd-alt');
+        if (val) val.textContent = String(t.speedKmh);
+        if (nitro) nitro.style.width = `${t.nitroPct}%`;
+        if (modeEl) modeEl.textContent = t.mode === 'heli' ? 'HELI' : t.mode === 'boat' ? 'BOAT' : `CAR · N${this.state.openWorld.nitroLevel}`;
+        if (altEl) altEl.textContent = t.mode === 'heli' ? `${t.altitudeM}m ALT` : `MAX ${this.state.openWorld.topSpeedKmh}`;
+      }
+    }
+
+    const wanted = this.hudLayer.querySelector('#hud-wanted') as HTMLElement | null;
+    if (wanted) {
+      if (t.wantedStars > 0) {
+        wanted.style.display = 'flex';
+        wanted.innerHTML = Array.from({ length: 5 }, (_, i) => `<span class="wanted-star ${i < t.wantedStars ? 'lit' : ''}">★</span>`).join('');
+      } else {
+        wanted.style.display = 'none';
+      }
+    }
+
+    const act = this.hudLayer.querySelector('#hud-activity') as HTMLElement | null;
+    if (act) {
+      const lang = this.state.settings.language;
+      if (t.raceActive) {
+        act.style.display = 'block';
+        act.className = 'activity-banner';
+        act.textContent = `🏁 ${t.raceCheckpoint}/${t.raceTotal} · ⏱️ ${t.raceTimerSec}s`;
+      } else if (t.vipActive && t.vipTargetName) {
+        act.style.display = 'block';
+        act.className = 'activity-banner vip';
+        act.textContent = `🚕 ${lt(t.vipTargetName, lang)} · ⏱️ ${t.vipTimerSec}s`;
+      } else {
+        act.style.display = 'none';
+      }
+    }
+
+    if (this.minimapCanvas) {
+      drawCityMap(this.minimapCanvas, this.state, false, {
+        policePositions: t.policePositions,
+        activeTargetPos: t.activeTargetPos,
+      });
+    }
   }
 
   private refreshHUD(): void {
@@ -443,7 +578,104 @@ class AgroiseApp {
     clock.innerHTML = `${formatWeekday(this.state.clock.day, lang)} · ${formatClock(this.state.clock.hour, this.state.clock.minute)} <small>${getWeatherLabel(this.state.clock.weather, lang)}</small>`;
     pc.textContent = formatMoney(this.state.personalCashEur, cur, true, lang);
     cc.textContent = club ? formatMoney(club.budgetEur, cur, true, lang) : lt(UI.noClub, lang);
-    if (this.minimapCanvas) drawCityMap(this.minimapCanvas, this.state, false);
+    if (this.minimapCanvas) {
+      drawCityMap(this.minimapCanvas, this.state, false, {
+        policePositions: this.lastTelemetry?.policePositions,
+        activeTargetPos: this.lastTelemetry?.activeTargetPos,
+      });
+    }
+  }
+
+  private toggleControlsDrawer(): void {
+    if (this.controlsEl) {
+      this.controlsEl.remove();
+      this.controlsEl = null;
+      return;
+    }
+    const lang = this.state.settings.language;
+    const ow = this.state.openWorld;
+    const el = document.createElement('div');
+    el.className = 'controls-drawer';
+    el.innerHTML = `
+      <div class="row-between"><strong>🎮 ${lang === 'he' ? 'מקשים וסטטיסטיקת GTA' : 'Controls & Open World Stats'}</strong><button class="btn" id="ctrl-close" style="padding:2px 7px;">✕</button></div>
+      <div><kbd>WASD</kbd> ${lang === 'he' ? 'תנועה / נהיגה / טיסה' : 'Move / Drive / Fly'}</div>
+      <div><kbd>Shift</kbd> ${lang === 'he' ? 'ריצה / ניטרו / ירידה במסוק' : 'Sprint / Nitro / Heli Down'}</div>
+      <div><kbd>Space</kbd> ${lang === 'he' ? 'קפיצה / המראה במסוק' : 'Jump / Heli Rise'}</div>
+      <div><kbd>C</kbd> ${lang === 'he' ? 'דריפט ובלם יד' : 'Handbrake Drift'}</div>
+      <div><kbd>E</kbd> / <kbd>F</kbd> ${lang === 'he' ? 'כניסה/יציאה ממבנה, רכב, מסוק וסירה' : 'Enter/Exit Building, Car, Heli, Boat'}</div>
+      <div><kbd>V</kbd> ${lang === 'he' ? 'זמן רכב לידך' : 'Summon Car'}</div>
+      <div><kbd>T</kbd> ${lang === 'he' ? 'מרוץ רחוב' : 'Street Race'} · <kbd>J</kbd> VIP</div>
+      <div><kbd>B</kbd> ${lang === 'he' ? 'בעיטת כדור בפארק' : 'Kick Park Football'}</div>
+      <div><kbd>R</kbd> ${lang === 'he' ? 'רדיו' : 'Radio'} · <kbd>H</kbd> ${lang === 'he' ? 'צופר' : 'Horn'} · <kbd>Tab</kbd> ${lang === 'he' ? 'טלפון' : 'Phone'}</div>
+      <hr style="border-color:var(--border-subtle);margin:4px 0;"/>
+      <div style="font-size:11px;color:var(--text-muted);">
+        🏆 ${lang === 'he' ? 'מרוצים:' : 'Races:'} ${ow.racesWon} · 🚀 ${lang === 'he' ? 'פעלולים:' : 'Stunts:'} ${ow.stuntsLanded} · 💼 ${lang === 'he' ? 'אוצרות:' : 'Loot:'} ${ow.collectiblesFound}<br/>
+        ⚡ ${lang === 'he' ? 'שיא מהירות:' : 'Top Speed:'} ${ow.topSpeedKmh} km/h · ⚽ ${lang === 'he' ? 'שערי רחוב:' : 'Street Goals:'} ${ow.streetGoalsScored}
+      </div>
+    `;
+    el.querySelector('#ctrl-close')?.addEventListener('click', () => { el.remove(); this.controlsEl = null; });
+    document.body.appendChild(el);
+    this.controlsEl = el;
+  }
+
+  private showTurboGarage(): void {
+    this.garageEl?.remove();
+    const lang = this.state.settings.language;
+    const cur = this.state.settings.currency;
+    const ow = this.state.openWorld;
+    const nitroCost = ow.nitroLevel * 35_000;
+    const el = document.createElement('div');
+    el.className = 'modal-backdrop';
+    el.innerHTML = `
+      <div class="crisis-card" style="border-color:#f97316;">
+        <h3>🔧 ${lang === 'he' ? 'מוסך טורבו ו-Pay & Spray' : 'Turbo Garage & Pay & Spray'}</h3>
+        <div>
+          <span class="field-label">${lang === 'he' ? 'צבע רכב מותאם אישית' : 'Custom Respray Color'}</span>
+          <div class="suit-swatches" style="flex-wrap:wrap;">
+            ${GARAGE_PAINT_SWATCHES.map((c) => `<button class="swatch ${(ow.carPaintColor || '') === c ? 'active' : ''}" data-paint="${c}" style="background:${c};"></button>`).join('')}
+          </div>
+        </div>
+        <button class="btn btn-gold" id="gar-nitro" ${ow.nitroLevel >= 3 ? 'disabled' : ''}>
+          ⚡ ${ow.nitroLevel >= 3 ? 'NITRO MAX (Lv 3)' : `${lang === 'he' ? `שדרג ניטרו לרמה ${ow.nitroLevel + 1}` : `Upgrade Nitro Lv ${ow.nitroLevel + 1}`} · ${formatMoney(nitroCost, cur, true, lang)}`}
+        </button>
+        <button class="btn btn-primary" id="gar-clear-wanted">
+          🚨 ${lang === 'he' ? 'נקה כוכבי משטרה (Pay & Spray)' : 'Clear Police Wanted Stars'} (${formatMoney(ow.wantedStars > 0 ? 2500 : 0, cur, true, lang)})
+        </button>
+        <button class="btn" id="gar-close">${lt(UI.close, lang)}</button>
+      </div>
+    `;
+    el.querySelectorAll<HTMLButtonElement>('[data-paint]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.state.openWorld.carPaintColor = b.dataset.paint!;
+        this.world.syncState(this.state);
+        this.audio.playCash();
+        this.showTurboGarage();
+      })
+    );
+    el.querySelector('#gar-nitro')?.addEventListener('click', () => {
+      if (this.state.personalCashEur < nitroCost) {
+        this.showToast({ kind: 'warn', text: { he: 'אין מספיק הון אישי', en: 'Insufficient personal cash' } });
+        return;
+      }
+      this.state.personalCashEur -= nitroCost;
+      this.state.openWorld.nitroLevel++;
+      this.audio.playStunt();
+      this.onStateUpdated();
+      this.showTurboGarage();
+    });
+    el.querySelector('#gar-clear-wanted')?.addEventListener('click', () => {
+      const fee = this.state.openWorld.wantedStars > 0 ? 2500 : 0;
+      if (fee > 0 && this.state.personalCashEur >= fee) this.state.personalCashEur -= fee;
+      this.world.clearWanted();
+      this.audio.playCash();
+      this.showEventPopup({ he: '✨ נקי ממשטרה! סע לשלום.', en: '✨ Wanted Stars Cleared!' }, 'evade');
+      el.remove();
+      this.garageEl = null;
+      this.refreshHUD();
+    });
+    el.querySelector('#gar-close')?.addEventListener('click', () => { el.remove(); this.garageEl = null; });
+    document.body.appendChild(el);
+    this.garageEl = el;
   }
 
   private bindTouchControls(): void {
@@ -462,40 +694,32 @@ class AgroiseApp {
         knob.style.transform = `translate(${nx}px, ${ny}px)`;
         this.world.setTouchMove(nx / maxR, ny / maxR);
       };
-      base.addEventListener('pointerdown', (e) => {
-        activeId = e.pointerId;
-        base.setPointerCapture(e.pointerId);
-        updateStick(e.clientX, e.clientY);
-      });
-      base.addEventListener('pointermove', (e) => {
-        if (activeId !== e.pointerId) return;
-        updateStick(e.clientX, e.clientY);
-      });
-      const reset = () => {
-        activeId = null;
-        knob.style.transform = 'translate(0,0)';
-        this.world.setTouchMove(0, 0);
-      };
+      base.addEventListener('pointerdown', (e) => { activeId = e.pointerId; base.setPointerCapture(e.pointerId); updateStick(e.clientX, e.clientY); });
+      base.addEventListener('pointermove', (e) => { if (activeId === e.pointerId) updateStick(e.clientX, e.clientY); });
+      const reset = () => { activeId = null; knob.style.transform = 'translate(0,0)'; this.world.setTouchMove(0, 0); };
       base.addEventListener('pointerup', reset);
       base.addEventListener('pointercancel', reset);
     }
 
     this.hudLayer.querySelector('#t-btn-e')?.addEventListener('click', () => this.world.triggerInteract());
-    this.hudLayer.querySelector('#t-btn-jump')?.addEventListener('click', () => this.world.triggerJump());
+    const jumpBtn = this.hudLayer.querySelector('#t-btn-jump');
+    jumpBtn?.addEventListener('pointerdown', () => { this.world.triggerJump(); this.world.setTouchAscend(true); });
+    jumpBtn?.addEventListener('pointerup', () => this.world.setTouchAscend(false));
     this.hudLayer.querySelector('#t-btn-car')?.addEventListener('click', () => this.world.toggleVehicleMount());
     const runBtn = this.hudLayer.querySelector('#t-btn-run');
     runBtn?.addEventListener('pointerdown', () => this.world.setSprint(true));
     runBtn?.addEventListener('pointerup', () => this.world.setSprint(false));
+    const driftBtn = this.hudLayer.querySelector('#t-btn-drift');
+    driftBtn?.addEventListener('pointerdown', () => this.world.setTouchDrift(true));
+    driftBtn?.addEventListener('pointerup', () => this.world.setTouchDrift(false));
+    this.hudLayer.querySelector('#t-btn-horn')?.addEventListener('click', () => { this.audio.unlock(); this.audio.playHorn(); });
   }
 
   private updateInteractPrompt(label: string | null, sub?: string): void {
     this.lastInteractLabel = label;
     this.lastInteractSub = sub;
     if (!this.promptEl) return;
-    if (!label) {
-      this.promptEl.style.display = 'none';
-      return;
-    }
+    if (!label) { this.promptEl.style.display = 'none'; return; }
     this.promptEl.style.display = 'block';
     this.promptEl.innerHTML = `${label}${sub ? `<small>${sub}</small>` : ''}`;
   }
@@ -504,44 +728,35 @@ class AgroiseApp {
     this.audio.unlock();
     if (lm.secret) {
       if (!isWednesdaySecretWindow(this.state.clock.day, this.state.clock.hour)) {
-        this.showToast({
-          kind: 'warn',
-          text: {
-            he: 'השער חתום. האגדה אומרת שהוא נפתח רק ביום רביעי בין 04:00 ל־05:00.',
-            en: 'Gate sealed. Legend says it opens only on Wednesdays between 04:00 and 05:00.',
-          },
-        });
+        this.showToast({ kind: 'warn', text: { he: 'השער חתום. האגדה אומרת שהוא נפתח רק ביום רביעי בין 04:00 ל־05:00.', en: 'Gate sealed. Opens only Wednesdays between 04:00 and 05:00.' } });
         return;
       }
-      const rewards = markLandmarkVisited(this.state, 'secret_stadium');
-      rewards.forEach((t) => this.showToast(t));
+      markLandmarkVisited(this.state, 'secret_stadium').forEach((t) => this.showToast(t));
       this.audio.playMissionComplete();
       this.openPhone('hall');
       return;
     }
 
-    if (lm.category === 'bus') {
-      this.showBusMenu();
+    if (lm.category === 'bus') { this.showBusMenu(); return; }
+    if (lm.id === 'nightclub') {
+      this.state.reputation = Math.min(100, this.state.reputation + 2);
+      this.handleRewardEvent(5000, 0, { he: '🎉 ערב VIP במועדון Eclipse! קשרים חדשים ובונוס +€5,000', en: '🎉 Eclipse VIP Lounge Party! +€5,000 & Rep!' }, 'collect');
+      return;
+    }
+    if (lm.id === 'beach_west') {
+      this.handleRewardEvent(2000, 1, { he: '🌴 רגע שקט בחוף הדקלים! +מוניטין', en: '🌴 Sunset Palm Beach vibes! +Rep' }, 'checkpoint');
       return;
     }
 
     const rewards = markLandmarkVisited(this.state, lm.id);
-    rewards.forEach((t) => {
-      this.showToast(t);
-      if (t.kind === 'success') this.audio.playMissionComplete();
-    });
+    rewards.forEach((t) => { this.showToast(t); if (t.kind === 'success') this.audio.playMissionComplete(); });
 
-    if (lm.id === 'stadium') {
-      this.startMatchday();
-      return;
-    }
-
+    if (lm.id === 'stadium') { this.startMatchday(); return; }
     if (lm.interior && lm.interior !== 'none') {
       this.world.enterInterior(lm.interior);
       this.audio.playTone(300, 0.14, 'triangle', 0.06);
       return;
     }
-
     this.openPhone(lm.linkedApp ?? 'club');
   }
 
@@ -553,8 +768,8 @@ class AgroiseApp {
     el.innerHTML = `
       <div class="crisis-card" style="border-color:#22d3ee;">
         <h3>🚌 ${lang === 'he' ? 'תחבורה ציבורית — בחר יעד' : 'Public Bus Transit — Pick Destination'}</h3>
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          ${['stadium', 'club_hq', 'fan_district', 'vip_cafe', 'business_hq', 'airport', 'hotel_mall', 'training']
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow-y:auto;">
+          ${['stadium', 'club_hq', 'helipad', 'gas_station', 'race_hub', 'central_park', 'nightclub', 'marina_pier', 'beach_west', 'airport', 'sky_plaza', 'highway_overlook']
             .map((id) => {
               const lm = LANDMARKS.find((l) => l.id === id)!;
               return `<button class="btn" data-bus-to="${id}">📍 ${lt(lm.name, lang)}</button>`;
@@ -564,16 +779,9 @@ class AgroiseApp {
         <button class="btn btn-gold" id="bus-close">${lt(UI.close, lang)}</button>
       </div>
     `;
-    el.querySelector('#bus-close')?.addEventListener('click', () => {
-      el.remove();
-      this.busEl = null;
-    });
+    el.querySelector('#bus-close')?.addEventListener('click', () => { el.remove(); this.busEl = null; });
     el.querySelectorAll<HTMLButtonElement>('[data-bus-to]').forEach((b) =>
-      b.addEventListener('click', () => {
-        this.world.teleportNear(b.dataset.busTo!);
-        el.remove();
-        this.busEl = null;
-      })
+      b.addEventListener('click', () => { this.world.teleportNear(b.dataset.busTo!); el.remove(); this.busEl = null; })
     );
     document.body.appendChild(el);
     this.busEl = el;
@@ -599,8 +807,7 @@ class AgroiseApp {
     el.querySelectorAll<HTMLButtonElement>('[data-cr]').forEach((b) =>
       b.addEventListener('click', () => {
         const choice = cr.choices.find((c) => c.id === b.dataset.cr)!;
-        const toast = resolveCrisis(this.state, choice);
-        this.showToast(toast);
+        this.showToast(resolveCrisis(this.state, choice));
         this.onStateUpdated();
         el.remove();
         this.crisisEl = null;
@@ -612,16 +819,11 @@ class AgroiseApp {
 
   private startMatchday(): void {
     const fx = getNextPlayerFixture(this.state);
-    if (!fx) {
-      this.showToast({ kind: 'info', text: { he: 'אין משחקים פתוחים כרגע', en: 'No fixtures remaining' } });
-      return;
-    }
+    if (!fx) { this.showToast({ kind: 'info', text: { he: 'אין משחקים פתוחים כרגע', en: 'No fixtures remaining' } }); return; }
     this.matchViewer.open(this.state, fx, {
       onGoal: () => this.audio.playGoalRoar(),
       onWhistle: () => this.audio.playWhistle(),
-      onClose: () => {
-        this.onStateUpdated();
-      },
+      onClose: () => this.onStateUpdated(),
     });
   }
 

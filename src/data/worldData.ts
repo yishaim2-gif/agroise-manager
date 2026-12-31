@@ -20,9 +20,10 @@ import type {
 } from '../core/types';
 import { CURRENT_SAVE_VERSION } from '../core/saveManager';
 
-export const WORLD_HALF_SIZE = 128;
-export const ROAD_CENTERS = [-60, 0, 60] as const;
+export const WORLD_HALF_SIZE = 220;
+export const ROAD_CENTERS = [-120, -60, 0, 60, 120] as const;
 export const ROAD_WIDTH = 12;
+export const COAST_Z = 138;
 
 export const LANDMARKS: WorldLandmark[] = [
   {
@@ -370,6 +371,210 @@ export const LANDMARKS: WorldLandmark[] = [
     color: '#22d3ee',
   },
   {
+    id: 'helipad',
+    name: { he: 'מנחת המסוק הפרטי (Agroise Heli)', en: 'Private Helipad (Agroise Heli)' },
+    shortLabel: { he: 'מסוק', en: 'Helipad' },
+    category: 'airport',
+    x: 24,
+    z: -88,
+    width: 18,
+    depth: 18,
+    height: 1.5,
+    interactRadius: 13,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'עלה על המסוק הפרטי שלך לטיסה חופשית מעל העיר, גגות, חוף הים והאצטדיון!',
+      en: 'Board your flyable private helicopter for free aerial flight over the entire city!',
+    },
+    color: '#38bdf8',
+  },
+  {
+    id: 'gas_station',
+    name: { he: 'מוסך טורבו, דלק ו-Pay & Spray', en: 'Turbo Garage & Pay & Spray' },
+    shortLabel: { he: 'מוסך טורבו', en: 'Turbo Garage' },
+    category: 'dealership',
+    x: -24,
+    z: 90,
+    width: 22,
+    depth: 14,
+    height: 6,
+    interactRadius: 14,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'שדרוג ניטרו, צביעת רכב בהתאמה אישית ומחיקת כוכבי משטרה מיידית!',
+      en: 'Upgrade Nitro, respray your ride, and clear Police Wanted Stars instantly!',
+    },
+    color: '#f97316',
+  },
+  {
+    id: 'race_hub',
+    name: { he: 'זינוק מרוצי הרחוב (Street Race)', en: 'Street Race Start Arch' },
+    shortLabel: { he: 'מרוץ רחוב', en: 'Street Race' },
+    category: 'fan',
+    x: 30,
+    z: 90,
+    width: 16,
+    depth: 10,
+    height: 7,
+    interactRadius: 12,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'הזנק למרוץ צ׳קפוינטים עירוני מהיר נגד השעון וזכה בפרסי ענק!',
+      en: 'Launch endless high-speed timed street races across the city for huge cash prizes!',
+    },
+    color: '#eab308',
+  },
+  {
+    id: 'central_park',
+    name: { he: 'פארק הכדורגל והמזרקה (פנדלים חופשיים)', en: 'Football Park & Shootout Arena' },
+    shortLabel: { he: 'פארק', en: 'Park & Goal' },
+    category: 'training',
+    x: 90,
+    z: 90,
+    width: 34,
+    depth: 32,
+    height: 4,
+    interactRadius: 18,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'פארק ירוק עם מזרקה פעילה ומיני־משחק בעיטות חופשיות בכדור תלת־ממדי!',
+      en: 'Lush fountain park featuring a live 3D street football shooting mini-game!',
+    },
+    color: '#22c55e',
+  },
+  {
+    id: 'nightclub',
+    name: { he: 'מועדון הלילה VIP (Eclipse Lounge)', en: 'Eclipse VIP Nightclub' },
+    shortLabel: { he: 'מועדון VIP', en: 'Nightclub' },
+    category: 'cafe',
+    x: -90,
+    z: 90,
+    width: 22,
+    depth: 18,
+    height: 11,
+    interactRadius: 14,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'חיי לילה נוצצים, אירועי VIP, בונוסי מוניטין וקשרים עם כוכבים ומשקיעים.',
+      en: 'Neon nightlife lounge for VIP parties, reputation boosts, and celebrity contacts.',
+    },
+    color: '#ec4899',
+  },
+  {
+    id: 'marina_pier',
+    name: { he: 'המרינה, חוף הים וסירת המירוץ', en: 'Marina Pier & Speedboat Dock' },
+    shortLabel: { he: 'מרינה/סירה', en: 'Marina Pier' },
+    category: 'fan',
+    x: 0,
+    z: 162,
+    width: 16,
+    depth: 42,
+    height: 4,
+    interactRadius: 16,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'צא לים הפתוח עם סירת המירוץ שלצד היאכטה וחקור את קו החוף!',
+      en: 'Board the speedboat moored beside the superyacht and race across the waves!',
+    },
+    color: '#06b6d4',
+  },
+  {
+    id: 'beach_west',
+    name: { he: 'חוף הדקלים והטיילת', en: 'Sunset Palm Beach' },
+    shortLabel: { he: 'חוף הים', en: 'Beach' },
+    category: 'fan',
+    x: -85,
+    z: 152,
+    width: 28,
+    depth: 16,
+    height: 3,
+    interactRadius: 16,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'רצועת חוף זהובה, דקלים, מזוודות נסתרות ואווירת GTA Sunset.',
+      en: 'Golden coastal sandbar, palm boardwalk, sunset vibes, and hidden loot.',
+    },
+    color: '#fbbf24',
+  },
+  {
+    id: 'sky_plaza',
+    name: { he: 'כיכר המגדלים הפיננסית', en: 'Financial Skyline Plaza' },
+    shortLabel: { he: 'מגדלים', en: 'Skyline' },
+    category: 'business',
+    x: 156,
+    z: 30,
+    width: 26,
+    depth: 26,
+    height: 54,
+    interactRadius: 18,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'גורדי שחקים, שלטי ענק מוארים ועסקאות נדל״ן והון.',
+      en: 'High-rise skyscraper district with glowing billboards and corporate wealth.',
+    },
+    linkedApp: 'businesses',
+    color: '#d8ad4c',
+  },
+  {
+    id: 'highway_overlook',
+    name: { he: 'מצפה ההר ושדרת הפעלולים', en: 'North Overlook & Ramp Zone' },
+    shortLabel: { he: 'פעלולים', en: 'Stunt Zone' },
+    category: 'dealership',
+    x: 156,
+    z: -90,
+    width: 24,
+    depth: 22,
+    height: 8,
+    interactRadius: 16,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'אזור מהירות קיצונית, רמפות ענק ומצלמות מהירות לבונוסים מטורפים.',
+      en: 'High-speed overlook with giant launch ramps and radar traps for huge bonuses.',
+    },
+    color: '#ef4444',
+  },
+  {
+    id: 'bus_beach',
+    name: { he: 'תחנת אוטובוס — טיילת החוף', en: 'Bus Stop — Beach Boardwalk' },
+    shortLabel: { he: 'אוטובוס', en: 'Bus Stop' },
+    category: 'bus',
+    x: -12,
+    z: 130,
+    width: 4,
+    depth: 3,
+    height: 3,
+    interactRadius: 5.5,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: { he: 'תחנת חוף ומרינה.', en: 'Beach & marina shuttle stop.' },
+    color: '#22d3ee',
+  },
+  {
+    id: 'bus_park',
+    name: { he: 'תחנת אוטובוס — הפארק המרכזי', en: 'Bus Stop — Central Park' },
+    shortLabel: { he: 'אוטובוס', en: 'Bus Stop' },
+    category: 'bus',
+    x: 70,
+    z: 70,
+    width: 4,
+    depth: 3,
+    height: 3,
+    interactRadius: 5.5,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: { he: 'תחנה צמודה לפארק הכדורגל ומרוצי הרחוב.', en: 'Park & street-race shuttle stop.' },
+    color: '#22d3ee',
+  },
+  {
     id: 'secret_stadium',
     name: { he: 'האצטדיון הנטוש הסודי', en: 'Secret Abandoned Stadium' },
     shortLabel: { he: 'אצטדיון נטוש', en: 'Abandoned Arena' },
@@ -389,6 +594,73 @@ export const LANDMARKS: WorldLandmark[] = [
     color: '#34d399',
     secret: true,
   },
+];
+
+export interface StuntRampDef {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number; // direction car launches toward (0 = +Z)
+  width: number;
+  length: number;
+  height: number;
+}
+
+export const STUNT_RAMPS: StuntRampDef[] = [
+  { id: 'ramp_blvd', x: 0, z: 36, rotY: 0, width: 6.5, length: 12, height: 3.4 },
+  { id: 'ramp_stad', x: -60, z: 0, rotY: Math.PI / 2, width: 6.5, length: 12, height: 3.6 },
+  { id: 'ramp_east', x: 120, z: 18, rotY: Math.PI, width: 6.5, length: 12, height: 3.8 },
+  { id: 'ramp_north', x: 60, z: -120, rotY: Math.PI / 2, width: 6.5, length: 13, height: 4.1 },
+  { id: 'ramp_beach', x: -42, z: 120, rotY: Math.PI / 2, width: 7, length: 12, height: 3.5 },
+  { id: 'ramp_overlook', x: 156, z: -60, rotY: -Math.PI / 2, width: 7, length: 14, height: 4.6 },
+];
+
+export interface SpeedCameraDef {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number;
+  limitKmh: number;
+}
+
+export const SPEED_CAMERAS: SpeedCameraDef[] = [
+  { id: 'cam_center', x: 0, z: -32, rotY: 0, limitKmh: 110 },
+  { id: 'cam_east', x: 60, z: 32, rotY: 0, limitKmh: 115 },
+  { id: 'cam_west', x: -60, z: -32, rotY: 0, limitKmh: 110 },
+  { id: 'cam_coast', x: 40, z: 120, rotY: Math.PI / 2, limitKmh: 125 },
+];
+
+export const COLLECTIBLE_SPOTS: Array<[number, number]> = [
+  [14, 14], [-14, 14], [-30, -8], [24, -12], [60, -14], [100, -10],
+  [-86, 10], [-116, -24], [-116, 48], [60, 60], [118, 60], [156, 14],
+  [-85, 146], [-24, 146], [54, 146], [108, 146], [148, -110], [-40, -120],
+  [24, -120], [-120, -60], [90, 118], [0, -90],
+];
+
+export const STREET_RACE_TRACKS: Array<Array<[number, number]>> = [
+  [
+    [30, 60], [60, 60], [60, 0], [120, 0], [120, 120], [0, 120],
+  ],
+  [
+    [0, 60], [-60, 60], [-60, -60], [0, -60], [60, -60], [60, 60],
+  ],
+  [
+    [60, 120], [120, 120], [120, -60], [-120, -60], [-120, 120], [0, 120],
+  ],
+];
+
+export const VIP_DROPOFF_SPOTS: Array<{ x: number; z: number; name: { he: string; en: string } }> = [
+  { x: 96, z: -12, name: { he: 'נמל התעופה', en: 'Airport Terminal' } },
+  { x: 88, z: 12, name: { he: 'מגדלי הפנטהאוז', en: 'Skyline Penthouse' } },
+  { x: -90, z: 72, name: { he: 'מועדון הלילה VIP', en: 'Eclipse Nightclub' } },
+  { x: -30, z: -10, name: { he: 'האצטדיון העירוני', en: 'City Arena Stadium' } },
+  { x: 156, z: 12, name: { he: 'כיכר המגדלים', en: 'Financial Plaza' } },
+  { x: 0, z: 130, name: { he: 'המרינה וחוף הים', en: 'Marina Pier' } },
+  { x: -44, z: 32, name: { he: 'קפה VIP', en: 'VIP Café' } },
+];
+
+export const GARAGE_PAINT_SWATCHES = [
+  '#e2e8f0', '#0f172a', '#dc2626', '#d8ad4c', '#10b981', '#0284c7', '#f97316', '#ec4899', '#a855f7',
 ];
 
 export const FLIGHT_DESTINATIONS: FlightDestination[] = [
@@ -1748,6 +2020,20 @@ export function createNewGameState(params: {
       graphics: 'high',
       touchControls: 'auto',
       suitColor: params.suitColor || '#1e3a5f',
+    },
+    openWorld: {
+      nitroLevel: 1,
+      carPaintColor: null,
+      wantedStars: 0,
+      stuntsLanded: 0,
+      maxAirtimeSec: 0,
+      topSpeedKmh: 0,
+      racesWon: 0,
+      collectiblesFound: 0,
+      vipRidesCompleted: 0,
+      streetGoalsScored: 0,
+      speedTrapsTriggered: 0,
+      radioStation: 'off',
     },
   };
 }
