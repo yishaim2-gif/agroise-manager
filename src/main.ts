@@ -114,6 +114,9 @@ class AgroiseApp {
       onCycleRadio: () => this.cycleRadio(),
       onRewardEvent: (cashEur, repDelta, banner, kind) => this.handleRewardEvent(cashEur, repDelta, banner, kind),
       onOpenGarage: () => this.showTurboGarage(),
+      onThunder: () => this.audio.playThunder(),
+      onFirework: () => this.audio.playFirework(),
+      onCannon: () => this.audio.playCannon(),
       onTelemetry: (t) => this.updateTelemetryHUD(t),
     });
 
@@ -421,10 +424,16 @@ class AgroiseApp {
             <canvas id="hud-minimap" width="144" height="144"></canvas>
           </div>
           <div class="gta-quick-bar">
-            <button class="quick-chip" id="qc-car">🚗 ${lang === 'he' ? 'זמן רכב' : 'Car'} (V)</button>
+            <button class="quick-chip" id="qc-car">🚗 ${lang === 'he' ? 'רכב' : 'Car'} (V)</button>
             <button class="quick-chip" id="qc-race">🏁 ${lang === 'he' ? 'מרוץ' : 'Race'} (T)</button>
-            <button class="quick-chip" id="qc-vip">🚕 VIP (J)</button>
+            <button class="quick-chip" id="qc-vip">🚕 VIP</button>
             <button class="quick-chip" id="qc-heli">🚁 ${lang === 'he' ? 'מסוק' : 'Heli'}</button>
+            <button class="quick-chip" id="qc-fw">🎆 (G)</button>
+            <button class="quick-chip" id="qc-cannon">💥 (L)</button>
+            <button class="quick-chip" id="qc-sunset" title="Vice Sunset">🌅</button>
+            <button class="quick-chip" id="qc-noon" title="Noon">☀️</button>
+            <button class="quick-chip" id="qc-night" title="Neon Night">🌃</button>
+            <button class="quick-chip" id="qc-storm" title="Storm & Lightning">⛈️</button>
           </div>
         </div>
       </div>
@@ -490,6 +499,12 @@ class AgroiseApp {
       this.world.teleportNear('helipad');
       this.showToast({ kind: 'info', text: { he: 'הגעת למנחת! לחץ E כדי להמריא.', en: 'Arrived at Helipad! Press E to fly.' } });
     });
+    this.hudLayer.querySelector('#qc-fw')?.addEventListener('click', () => this.world.launchFireworksShow());
+    this.hudLayer.querySelector('#qc-cannon')?.addEventListener('click', () => this.world.fireGoldenCannon());
+    this.hudLayer.querySelector('#qc-sunset')?.addEventListener('click', () => { this.world.setAtmospherePreset('sunset'); this.refreshHUD(); });
+    this.hudLayer.querySelector('#qc-noon')?.addEventListener('click', () => { this.world.setAtmospherePreset('noon'); this.refreshHUD(); });
+    this.hudLayer.querySelector('#qc-night')?.addEventListener('click', () => { this.world.setAtmospherePreset('night'); this.refreshHUD(); });
+    this.hudLayer.querySelector('#qc-storm')?.addEventListener('click', () => { this.world.setAtmospherePreset('storm'); this.refreshHUD(); });
     this.hudLayer.querySelector('#hud-mute')?.addEventListener('click', () => {
       this.state.settings.muted = !this.state.settings.muted;
       this.audio.setMuted(this.state.settings.muted);
@@ -607,6 +622,7 @@ class AgroiseApp {
       <div><kbd>T</kbd> ${lang === 'he' ? 'מרוץ רחוב' : 'Street Race'} · <kbd>J</kbd> VIP</div>
       <div><kbd>B</kbd> ${lang === 'he' ? 'בעיטת כדור בפארק' : 'Kick Park Football'}</div>
       <div><kbd>R</kbd> ${lang === 'he' ? 'רדיו' : 'Radio'} · <kbd>H</kbd> ${lang === 'he' ? 'צופר' : 'Horn'} · <kbd>Tab</kbd> ${lang === 'he' ? 'טלפון' : 'Phone'}</div>
+      <div><kbd>G</kbd> ${lang === 'he' ? 'זיקוקים' : 'Fireworks'} · <kbd>L</kbd> ${lang === 'he' ? 'תותח כדורי זהב' : 'Golden Ball Cannon'}</div>
       <hr style="border-color:var(--border-subtle);margin:4px 0;"/>
       <div style="font-size:11px;color:var(--text-muted);">
         🏆 ${lang === 'he' ? 'מרוצים:' : 'Races:'} ${ow.racesWon} · 🚀 ${lang === 'he' ? 'פעלולים:' : 'Stunts:'} ${ow.stuntsLanded} · 💼 ${lang === 'he' ? 'אוצרות:' : 'Loot:'} ${ow.collectiblesFound}<br/>

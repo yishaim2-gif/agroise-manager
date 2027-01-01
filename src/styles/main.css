@@ -1124,9 +1124,10 @@ body,
 
 .gta-quick-bar {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
   justify-content: flex-end;
+  max-width: 196px;
   pointer-events: auto;
 }
 

@@ -1946,8 +1946,8 @@ export function createNewGameState(params: {
     },
     clock: {
       day: 1,
-      hour: 9,
-      minute: 0,
+      hour: 17,
+      minute: 45,
       season: 1,
       weather: 'sunny',
     },

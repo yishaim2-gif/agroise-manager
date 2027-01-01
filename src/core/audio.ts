@@ -374,4 +374,22 @@ export class SoundEngine {
     this.playTone(180, 0.11, 'sine', 0.05, 0);
     this.playTone(260, 0.1, 'sine', 0.04, 0.04);
   }
+
+  public playThunder(): void {
+    this.playTone(58, 0.9, 'sawtooth', 0.09, 0);
+    this.playTone(42, 1.3, 'triangle', 0.11, 0.12);
+    this.playTone(92, 0.35, 'square', 0.03, 0);
+  }
+
+  public playFirework(): void {
+    this.playTone(140, 0.22, 'sawtooth', 0.07, 0);
+    this.playTone(620 + Math.random() * 480, 0.16, 'triangle', 0.05, 0.05);
+    this.playTone(1180 + Math.random() * 520, 0.2, 'sine', 0.04, 0.1);
+  }
+
+  public playCannon(): void {
+    this.playTone(125, 0.22, 'sawtooth', 0.11, 0);
+    this.playTone(62, 0.32, 'sine', 0.13, 0.02);
+    this.playTone(520, 0.1, 'triangle', 0.06, 0);
+  }
 }

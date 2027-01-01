@@ -310,6 +310,7 @@ export function buildOpenWorldExtras(
   });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.set(0, -0.35, COAST_Z + 114);
+  waterMesh.visible = false;
   scene.add(waterMesh);
 
   const posAttr = waterGeo.getAttribute('position') as THREE.BufferAttribute;

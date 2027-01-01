@@ -18,6 +18,17 @@ import {
   buildPoliceCruiser,
   type ExtraWorldHandles,
 } from './openWorldExtras';
+import {
+  createGLSLOcean,
+  createViceSkyDome,
+  makePBRAsphaltTexture,
+  setupGTA6PostProcessing,
+  setupPBRReflections,
+  type OceanShaderHandle,
+  type PostFXBundle,
+  type SkyDomeHandle,
+} from './gta6Graphics';
+import { buildGTA6WorldPack, type GTA6PackHandles } from './gta6WorldPack';
 
 interface ColliderBox {
   minX: number;
@@ -95,6 +106,9 @@ export interface WorldCallbacks {
     kind: 'collect' | 'stunt' | 'flash' | 'checkpoint' | 'goal' | 'busted' | 'wanted' | 'evade'
   ) => void;
   onOpenGarage: () => void;
+  onThunder: () => void;
+  onFirework: () => void;
+  onCannon: () => void;
   onTelemetry: (t: WorldTelemetry) => void;
 }
 
@@ -321,6 +335,12 @@ export class AgroiseWorld3D {
   private policeUnits: PoliceUnit[] = [];
   private walkers: WalkerNPC[] = [];
   private extras!: ExtraWorldHandles;
+  private postFx!: PostFXBundle;
+  private skyDome!: SkyDomeHandle;
+  private ocean!: OceanShaderHandle;
+  private gta6Pack!: GTA6PackHandles;
+  private cameraShake = 0;
+  private stormLightningCooldown = 3.5;
 
   private playerRig!: ReturnType<typeof buildHumanMesh>;
   private playerCarRig!: ReturnType<typeof buildCarMesh>;
@@ -453,9 +473,18 @@ export class AgroiseWorld3D {
     this.sunLight.shadow.normalBias = 0.05;
     this.scene.add(this.sunLight);
 
+    this.skyDome = createViceSkyDome();
+    this.scene.add(this.skyDome.mesh);
+    this.ocean = createGLSLOcean(COAST_Z);
+    this.scene.add(this.ocean.mesh);
+    setupPBRReflections(this.renderer, this.scene);
+
     this.buildCityGroundAndRoads();
     this.buildLandmarks();
     this.extras = buildOpenWorldExtras(this.scene, COLLECTIBLE_SPOTS, (minX, maxX, minZ, maxZ) => {
+      this.colliders.push({ minX, maxX, minZ, maxZ });
+    });
+    this.gta6Pack = buildGTA6WorldPack(this.scene, (minX, maxX, minZ, maxZ) => {
       this.colliders.push({ minX, maxX, minZ, maxZ });
     });
     this.buildTreesAndLamps();
@@ -466,6 +495,7 @@ export class AgroiseWorld3D {
     this.buildWaypointAndGPS();
     this.buildInteriors();
     this.buildPlayerAndCar();
+    this.postFx = setupGTA6PostProcessing(this.renderer, this.scene, this.camera);
 
     this.bindEvents();
     this.lastTime = performance.now();
@@ -790,7 +820,13 @@ export class AgroiseWorld3D {
     citySlab.receiveShadow = true;
     this.scene.add(citySlab);
 
-    const asphaltMat = new THREE.MeshStandardMaterial({ color: '#232a33', roughness: 0.85, metalness: 0.08 });
+    const asphaltPbr = makePBRAsphaltTexture();
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      map: asphaltPbr.map,
+      roughnessMap: asphaltPbr.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.16,
+    });
     const lineMat = new THREE.MeshBasicMaterial({ color: '#e5e7eb' });
 
     for (const rc of ROAD_CENTERS) {
@@ -1293,6 +1329,52 @@ export class AgroiseWorld3D {
     return { x: rx, z: rz };
   }
 
+  public launchFireworksShow(): void {
+    this.gta6Pack.launchFireworks(-30, -32, 4);
+    this.gta6Pack.launchFireworks(0, COAST_Z + 18, 4);
+    this.cameraShake = 0.5;
+    this.callbacks.onFirework();
+    this.callbacks.onRewardEvent(
+      0,
+      1,
+      { he: '🎆 מופע זיקוקים מעל האצטדיון והחוף!', en: '🎆 FIREWORKS OVER STADIUM & BEACH!' },
+      'checkpoint'
+    );
+  }
+
+  public fireGoldenCannon(): void {
+    if (this.orbitTitleMode || this.state.player.interior !== 'none') return;
+    const yaw = this.vehicleMode === 'car' ? this.carRotY : this.vehicleMode === 'heli' ? this.heliRotY : this.vehicleMode === 'boat' ? this.boatRotY : this.state.player.rotationY;
+    const origin = new THREE.Vector3(this.state.player.x, Math.max(1.5, this.state.player.y + 1.8), this.state.player.z);
+    const dir = new THREE.Vector3(Math.sin(yaw), 0.14, Math.cos(yaw));
+    this.gta6Pack.fireCannonBall(origin.addScaledVector(dir, 2.2), dir);
+    this.cameraShake = 0.35;
+    this.callbacks.onCannon();
+  }
+
+  public setAtmospherePreset(preset: 'sunset' | 'noon' | 'night' | 'storm'): void {
+    if (preset === 'sunset') {
+      this.state.clock.hour = 18;
+      this.state.clock.minute = 10;
+      this.state.clock.weather = 'sunny';
+    } else if (preset === 'noon') {
+      this.state.clock.hour = 12;
+      this.state.clock.minute = 30;
+      this.state.clock.weather = 'sunny';
+    } else if (preset === 'night') {
+      this.state.clock.hour = 22;
+      this.state.clock.minute = 15;
+      this.state.clock.weather = 'sunny';
+    } else {
+      this.state.clock.hour = 20;
+      this.state.clock.minute = 30;
+      this.state.clock.weather = 'rain';
+      this.gta6Pack.triggerLightning();
+      this.callbacks.onThunder();
+      this.cameraShake = 0.65;
+    }
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -1316,6 +1398,10 @@ export class AgroiseWorld3D {
       if (!this.orbitTitleMode && this.state.player.interior === 'none') this.startVipRide();
     } else if (e.code === 'KeyB') {
       if (!this.orbitTitleMode) this.kickStreetBall();
+    } else if (e.code === 'KeyG') {
+      if (!this.orbitTitleMode) this.launchFireworksShow();
+    } else if (e.code === 'KeyL') {
+      this.fireGoldenCannon();
     }
   };
 
@@ -1350,6 +1436,7 @@ export class AgroiseWorld3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.postFx.resize(w, h);
   };
 
   private bindEvents(): void {
@@ -1389,24 +1476,59 @@ export class AgroiseWorld3D {
     this.evadeTimerSec = 14;
   }
 
+  private renderScene(): void {
+    if (this.cameraShake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake;
+      this.cameraShake *= 0.88;
+    }
+    if (this.state.settings.graphics === 'high') {
+      this.postFx.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   private animate = (now: number): void => {
     this.frameId = requestAnimationFrame(this.animate);
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    const nowSec = now * 0.001;
+
+    const timeFloat = this.state.clock.hour + this.state.clock.minute / 60;
+    const daylight = Math.max(0, Math.sin(((timeFloat - 6) / 14) * Math.PI));
+    const isNight = daylight < 0.22;
 
     this.updateAtmosphere(dt);
     this.updateWorldProps(dt, now);
     this.extras.particlePool.update(dt);
 
+    const pVec = new THREE.Vector3(this.state.player.x, this.state.player.y, this.state.player.z);
+    const packState = this.gta6Pack.update(
+      dt,
+      nowSec,
+      isNight,
+      this.state.openWorld.wantedStars,
+      pVec,
+      (x, y, z, r, g, b, c) => this.extras.particlePool.burst(x, y, z, r, g, b, c)
+    );
+    if (packState.fireworkExploded) {
+      this.callbacks.onFirework();
+      this.cameraShake = Math.max(this.cameraShake, 0.25);
+    }
+    this.skyDome.uniforms.uFlash.value = packState.lightningFlash;
+    this.skyDome.uniforms.uTime.value = nowSec;
+    this.ocean.uniforms.uTime.value = nowSec;
+
     if (this.orbitTitleMode) {
-      this.titleOrbitAngle += dt * 0.12;
+      this.titleOrbitAngle += dt * 0.11;
       this.camera.position.set(
-        Math.cos(this.titleOrbitAngle) * 145,
-        52 + Math.sin(this.titleOrbitAngle * 0.5) * 9,
-        Math.sin(this.titleOrbitAngle) * 145 + 20
+        Math.cos(this.titleOrbitAngle) * 148,
+        48 + Math.sin(this.titleOrbitAngle * 0.5) * 9,
+        Math.sin(this.titleOrbitAngle) * 148 + 46
       );
-      this.camera.lookAt(0, 8, 25);
-      this.renderer.render(this.scene, this.camera);
+      this.camera.lookAt(0, 12, 65);
+      this.renderScene();
       return;
     }
 
@@ -1424,41 +1546,86 @@ export class AgroiseWorld3D {
     this.updateActivities(dt, now);
     this.emitTelemetry(dt);
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene();
   };
 
   private updateAtmosphere(dt: number): void {
     const timeFloat = this.state.clock.hour + this.state.clock.minute / 60;
     const daylight = Math.max(0, Math.sin(((timeFloat - 6) / 14) * Math.PI));
-    const isGolden = timeFloat >= 16.5 && timeFloat <= 19.2;
-    const isNight = daylight < 0.18;
+    const isGolden = timeFloat >= 16.0 && timeFloat <= 19.6;
+    const isNight = daylight < 0.22;
+    const isStorm = this.state.clock.weather === 'rain';
 
-    const skyColor = isNight
-      ? new THREE.Color('#091322')
-      : isGolden
-        ? new THREE.Color('#e08d58')
-        : this.state.clock.weather === 'rain' || this.state.clock.weather === 'cloudy'
-          ? new THREE.Color('#5a6c7d')
-          : new THREE.Color('#6db8e8');
+    // GTA 6 Vice City Gradient Sky Dome colors
+    const zenithTarget = isNight
+      ? new THREE.Color('#040a18')
+      : isStorm
+        ? new THREE.Color('#1c2738')
+        : isGolden
+          ? new THREE.Color('#1e3a78')
+          : new THREE.Color('#1c64b5');
+    const midTarget = isNight
+      ? new THREE.Color('#0c1e3a')
+      : isStorm
+        ? new THREE.Color('#334155')
+        : isGolden
+          ? new THREE.Color('#d95f86')
+          : new THREE.Color('#4aa3e8');
+    const horizonTarget = isNight
+      ? new THREE.Color('#182a45')
+      : isStorm
+        ? new THREE.Color('#475569')
+        : isGolden
+          ? new THREE.Color('#ffaa60')
+          : new THREE.Color('#9ad9fa');
 
-    (this.scene.background as THREE.Color).lerp(skyColor, 0.04);
+    this.skyDome.uniforms.uZenith.value.lerp(zenithTarget, 0.05);
+    this.skyDome.uniforms.uMid.value.lerp(midTarget, 0.05);
+    this.skyDome.uniforms.uHorizon.value.lerp(horizonTarget, 0.05);
+    this.skyDome.uniforms.uNightFactor.value = THREE.MathUtils.lerp(
+      this.skyDome.uniforms.uNightFactor.value,
+      isNight ? 1.0 : 0.0,
+      0.05
+    );
+
+    const sunAngle = ((timeFloat - 6) / 12) * Math.PI;
+    const sunDir = new THREE.Vector3(Math.cos(sunAngle) * 0.9, Math.max(0.08, Math.sin(sunAngle)), 0.45).normalize();
+    this.skyDome.uniforms.uSunDir.value.copy(sunDir);
+    this.ocean.uniforms.uSunDir.value.copy(sunDir);
+    this.ocean.uniforms.uSkyColor.value.copy(this.skyDome.uniforms.uHorizon.value);
+    this.ocean.uniforms.uShallow.value.set(isNight ? '#0a3a52' : '#14b8a6');
+    this.ocean.uniforms.uDeep.value.set(isNight ? '#031226' : '#07356e');
+
+    (this.scene.background as THREE.Color).copy(this.skyDome.uniforms.uHorizon.value);
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.copy(this.scene.background as THREE.Color);
+    fog.color.copy(this.skyDome.uniforms.uHorizon.value);
     const targetDensity =
-      this.state.clock.weather === 'fog' ? 0.0085 : this.state.clock.weather === 'rain' ? 0.005 : isNight ? 0.0038 : 0.0022;
+      this.state.clock.weather === 'fog' ? 0.0072 : isStorm ? 0.0044 : isNight ? 0.0028 : 0.0016;
     fog.density = THREE.MathUtils.lerp(fog.density, targetDensity, 0.05);
 
-    this.sunLight.intensity = isNight ? 0.34 : isGolden ? 1.7 : 2.15;
-    this.hemiLight.intensity = isNight ? 0.42 : 0.94;
-    const angle = ((timeFloat - 6) / 12) * Math.PI;
-    this.sunLight.position.set(Math.cos(angle) * 140, Math.max(30, Math.sin(angle) * 155), 75);
+    this.sunLight.intensity = isNight ? 0.36 : isGolden ? 1.9 : isStorm ? 0.75 : 2.25;
+    this.sunLight.color.set(isGolden ? '#ffb978' : isNight ? '#7aa2f7' : '#fff7e0');
+    this.hemiLight.intensity = isNight ? 0.46 : isGolden ? 0.95 : 1.0;
+    this.sunLight.position.set(sunDir.x * 160, Math.max(35, sunDir.y * 165), sunDir.z * 160);
+    this.postFx.bloomPass.strength = isNight ? 0.56 : isGolden ? 0.42 : 0.24;
 
-    const lampTarget = isNight ? 1.9 : 0.05;
+    // Storm lightning flashes & rolling thunder!
+    if (isStorm && !this.orbitTitleMode && this.state.player.interior === 'none') {
+      this.stormLightningCooldown -= dt;
+      if (this.stormLightningCooldown <= 0) {
+        this.stormLightningCooldown = 6 + Math.random() * 8;
+        this.gta6Pack.triggerLightning();
+        this.callbacks.onThunder();
+        this.cameraShake = 0.45;
+      }
+    }
+
+    const lampTarget = isNight ? 2.2 : 0.05;
     for (const m of this.streetLampMats) m.emissiveIntensity = lampTarget;
-    for (const pl of this.lampLights) pl.intensity = isNight ? 1.8 : 0;
-    this.playerCarRig.headlights.emissiveIntensity = isNight ? 2.4 : 0.2;
+    for (const pl of this.lampLights) pl.intensity = isNight ? 2.2 : 0;
+    this.playerCarRig.headlights.emissiveIntensity = isNight ? 2.8 : 0.2;
     if (this.playerCarRig.underglow) {
-      this.playerCarRig.underglow.opacity = isNight ? 0.72 : 0.28;
+      this.playerCarRig.underglow.opacity = isNight ? 0.85 : 0.3;
     }
 
     const secretOpen = isWednesdaySecretWindow(this.state.clock.day, this.state.clock.hour);
@@ -1469,7 +1636,7 @@ export class AgroiseWorld3D {
     if (secretOpen) this.secretPortalMesh.rotation.z += dt * 1.6;
 
     if (this.rainPoints) {
-      this.rainPoints.visible = this.state.clock.weather === 'rain' && this.state.player.interior === 'none';
+      this.rainPoints.visible = isStorm && this.state.player.interior === 'none';
       if (this.rainPoints.visible) {
         const pos = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
         for (let i = 0; i < pos.count; i++) {
