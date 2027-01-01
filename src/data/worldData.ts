@@ -19,8 +19,17 @@ import type {
   WorldLandmark,
 } from '../core/types';
 import { CURRENT_SAVE_VERSION } from '../core/saveManager';
+import {
+  makeAllIsraeliLeagueClubs,
+  makeEuropeanGiants,
+  makeFull14LeagueFixtures,
+} from './israeliLeague';
 
 export const WORLD_HALF_SIZE = 220;
+export const WORLD_EAST_LIMIT = 650;
+export const BRIDGE_START_X = 216;
+export const BRIDGE_END_X = 408;
+export const RAANANA_CENTER_X = 524;
 export const ROAD_CENTERS = [-120, -60, 0, 60, 120] as const;
 export const ROAD_WIDTH = 12;
 export const COAST_Z = 138;
@@ -575,6 +584,160 @@ export const LANDMARKS: WorldLandmark[] = [
     color: '#22d3ee',
   },
   {
+    id: 'bridge_gate',
+    name: { he: 'הגשר הענק לרעננה (שער האגרה)', en: 'Giant Ra’anana Suspension Bridge' },
+    shortLabel: { he: 'גשר רעננה', en: 'Bridge' },
+    category: 'bus',
+    x: 224,
+    z: 0,
+    width: 12,
+    depth: 20,
+    height: 12,
+    interactRadius: 16,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'סע ברכב, טוס במסוק או במטוס אל העיר החדשה רעננה מעבר לים!',
+      en: 'Drive, fly your helicopter, or jet across the Giant Bridge into Ra’anana!',
+    },
+    color: '#d8ad4c',
+  },
+  {
+    id: 'raanana_park',
+    name: { he: 'פארק רעננה והאגם', en: 'Ra’anana Park & Lake' },
+    shortLabel: { he: 'פארק רעננה', en: 'Park Ra’anana' },
+    category: 'training',
+    x: 472,
+    z: -56,
+    width: 44,
+    depth: 38,
+    height: 4,
+    interactRadius: 22,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'הפארק המפורסם של רעננה — אגם, גשרים, שבילי ריצה ואוצרות נסתרים!',
+      en: 'Iconic Ra’anana Park with shimmering lake, boardwalk, and hidden loot!',
+    },
+    color: '#10b981',
+  },
+  {
+    id: 'raanana_ahuza',
+    name: { he: 'שדרת אחוזה — מרכז רעננה', en: 'Ahuza Blvd — Ra’anana Center' },
+    shortLabel: { he: 'אחוזה רעננה', en: 'Ahuza Blvd' },
+    category: 'business',
+    x: 524,
+    z: 24,
+    width: 34,
+    depth: 18,
+    height: 18,
+    interactRadius: 18,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'השדרה הראשית של רעננה: בתי קפה, חנויות יוקרה ועסקים חדשים לרכישה.',
+      en: 'Famous Ahuza Boulevard: cafés, boutiques, and expansion investments.',
+    },
+    linkedApp: 'businesses',
+    color: '#f59e0b',
+  },
+  {
+    id: 'raanana_stadium',
+    name: { he: 'אצטדיון לויטה / הפועל רעננה', en: 'Levita Ra’anana Stadium' },
+    shortLabel: { he: 'אצטדיון רעננה', en: 'Ra’anana Arena' },
+    category: 'stadium',
+    x: 590,
+    z: -52,
+    width: 36,
+    depth: 26,
+    height: 12,
+    interactRadius: 20,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'שחק בעצמך במשחק FIFA תלת־ממדי מלא בתוך אצטדיון רעננה!',
+      en: 'Jump straight into full 3D playable FIFA-style football in Ra’anana!',
+    },
+    linkedApp: 'club',
+    color: '#ef4444',
+  },
+  {
+    id: 'raanana_hitech',
+    name: { he: 'מגדלי ההייטק רעננה', en: 'Ra’anana Hi-Tech Park' },
+    shortLabel: { he: 'הייטק רעננה', en: 'Hi-Tech Park' },
+    category: 'business',
+    x: 586,
+    z: 48,
+    width: 28,
+    depth: 26,
+    height: 48,
+    interactRadius: 18,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'גורדי שחקים של חברות סטארט-אפ, השקעות הון סיכון ושותפויות.',
+      en: 'Glass tech towers, venture deals, and high-value club sponsorships.',
+    },
+    linkedApp: 'businesses',
+    color: '#38bdf8',
+  },
+  {
+    id: 'raanana_villas',
+    name: { he: 'שכונת הווילות והקאנטרי (רעננה)', en: 'Ra’anana Luxury Villas & Country' },
+    shortLabel: { he: 'וילות רעננה', en: 'Villas' },
+    category: 'residence',
+    x: 468,
+    z: 62,
+    width: 28,
+    depth: 22,
+    height: 10,
+    interactRadius: 16,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'וילות פאר עם בריכות שחייה — שמירה, מנוחה ואירוח כוכבי ליגת העל.',
+      en: 'Upscale villas with turquoise pools for saving, resting, and VIP hosting.',
+    },
+    interior: 'residence',
+    linkedApp: 'residences',
+    color: '#06b6d4',
+  },
+  {
+    id: 'raanana_garage',
+    name: { he: 'מוסך טורבו רעננה (Pay & Spray)', en: 'Ra’anana Turbo Garage' },
+    shortLabel: { he: 'מוסך רעננה', en: 'Garage RNA' },
+    category: 'dealership',
+    x: 454,
+    z: -4,
+    width: 18,
+    depth: 14,
+    height: 6,
+    interactRadius: 14,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: {
+      he: 'שדרוג ניטרו, צביעה ומחיקת כוכבי משטרה גם בעיר רעננה!',
+      en: 'Nitro upgrades, paint resprays, and Wanted clearance right inside Ra’anana!',
+    },
+    color: '#f97316',
+  },
+  {
+    id: 'raanana_bus',
+    name: { he: 'תחנת אוטובוס — רעננה אחוזה', en: 'Bus Stop — Ra’anana Ahuza' },
+    shortLabel: { he: 'אוטובוס רעננה', en: 'Bus RNA' },
+    category: 'bus',
+    x: 500,
+    z: 10,
+    width: 4,
+    depth: 3,
+    height: 3,
+    interactRadius: 6,
+    openHour: 0,
+    closeHour: 24,
+    roleDesc: { he: 'קו מהיר בין רעננה למרכז העיר.', en: 'Express shuttle between Ra’anana and Agroise City.' },
+    color: '#22d3ee',
+  },
+  {
     id: 'secret_stadium',
     name: { he: 'האצטדיון הנטוש הסודי', en: 'Secret Abandoned Stadium' },
     shortLabel: { he: 'אצטדיון נטוש', en: 'Abandoned Arena' },
@@ -635,6 +798,8 @@ export const COLLECTIBLE_SPOTS: Array<[number, number]> = [
   [-86, 10], [-116, -24], [-116, 48], [60, 60], [118, 60], [156, 14],
   [-85, 146], [-24, 146], [54, 146], [108, 146], [148, -110], [-40, -120],
   [24, -120], [-120, -60], [90, 118], [0, -90],
+  // Giant Bridge & Ra'anana Loot!
+  [280, 0], [340, 0], [454, -28], [476, -56], [524, 4], [588, -28], [586, 22], [468, 44],
 ];
 
 export const STREET_RACE_TRACKS: Array<Array<[number, number]>> = [
@@ -645,7 +810,8 @@ export const STREET_RACE_TRACKS: Array<Array<[number, number]>> = [
     [0, 60], [-60, 60], [-60, -60], [0, -60], [60, -60], [60, 60],
   ],
   [
-    [60, 120], [120, 120], [120, -60], [-120, -60], [-120, 120], [0, 120],
+    // Cross-Bridge Grand Prix to Ra'anana!
+    [120, 0], [260, 0], [380, 0], [524, 0], [590, -28], [468, 44],
   ],
 ];
 
@@ -657,6 +823,8 @@ export const VIP_DROPOFF_SPOTS: Array<{ x: number; z: number; name: { he: string
   { x: 156, z: 12, name: { he: 'כיכר המגדלים', en: 'Financial Plaza' } },
   { x: 0, z: 130, name: { he: 'המרינה וחוף הים', en: 'Marina Pier' } },
   { x: -44, z: 32, name: { he: 'קפה VIP', en: 'VIP Café' } },
+  { x: 524, z: 4, name: { he: 'שדרת אחוזה — רעננה', en: 'Ahuza Blvd — Ra’anana' } },
+  { x: 590, z: -32, name: { he: 'אצטדיון רעננה', en: 'Ra’anana Stadium' } },
 ];
 
 export const GARAGE_PAINT_SWATCHES = [
@@ -733,9 +901,20 @@ export const SPONSOR_OFFERS = [
 ];
 
 export const STARTER_CLUB_OPTIONS = [
-  { id: 'ironi_tiberias', label: { he: 'עירוני טבריה (אתגר כלכלי · מוניטין 42)', en: 'Ironi Tiberias (Rebuild · Rep 42)' } },
-  { id: 'hapoel_galil', label: { he: 'הפועל הגליל (מאוזן · מוניטין 56)', en: 'Hapoel Galil (Balanced · Rep 56)' } },
-  { id: 'maccabi_sharon', label: { he: 'מכבי השרון (מועמד לתואר · מוניטין 71)', en: 'Maccabi Sharon (Contender · Rep 71)' } },
+  { id: 'maccabi_ta', label: { he: 'מכבי תל אביב (מוניטין 78 · בלומפילד)', en: 'Maccabi Tel Aviv (Rep 78 · Bloomfield)' } },
+  { id: 'maccabi_haifa', label: { he: 'מכבי חיפה (מוניטין 77 · סמי עופר)', en: 'Maccabi Haifa (Rep 77 · Sammy Ofer)' } },
+  { id: 'hapoel_bs', label: { he: 'הפועל באר שבע (מוניטין 71 · טוטו טרנר)', en: 'Hapoel Beer Sheva (Rep 71 · Turner)' } },
+  { id: 'beitar_jm', label: { he: 'בית״ר ירושלים (מוניטין 70 · טדי)', en: 'Beitar Jerusalem (Rep 70 · Teddy)' } },
+  { id: 'hapoel_ta', label: { he: 'הפועל תל אביב (מוניטין 68 · בלומפילד)', en: 'Hapoel Tel Aviv (Rep 68 · Bloomfield)' } },
+  { id: 'maccabi_netanya', label: { he: 'מכבי נתניה (מוניטין 61 · נתניה)', en: 'Maccabi Netanya (Rep 61 · Netanya)' } },
+  { id: 'hapoel_haifa', label: { he: 'הפועל חיפה (מוניטין 60 · סמי עופר)', en: 'Hapoel Haifa (Rep 60 · Sammy Ofer)' } },
+  { id: 'hapoel_jm', label: { he: 'הפועל ירושלים (מוניטין 57 · טדי)', en: 'Hapoel Jerusalem (Rep 57 · Teddy)' } },
+  { id: 'bnei_sakhnin', label: { he: 'בני סכנין (מוניטין 56 · דוחא)', en: 'Bnei Sakhnin (Rep 56 · Doha)' } },
+  { id: 'ms_ashdod', label: { he: 'מ.ס. אשדוד (מוניטין 55 · הי״א)', en: 'MS Ashdod (Rep 55 · Yud-Alef)' } },
+  { id: 'ironi_ks', label: { he: 'עירוני קריית שמונה (מוניטין 54)', en: 'Ironi Kiryat Shmona (Rep 54)' } },
+  { id: 'hapoel_raanana', label: { he: 'הפועל רעננה (מוניטין 52 · לויטה רעננה)', en: 'Hapoel Ra’anana (Rep 52 · Levita Ra’anana)' } },
+  { id: 'hapoel_hadera', label: { he: 'הפועל חדרה (מוניטין 50)', en: 'Hapoel Hadera (Rep 50)' } },
+  { id: 'ironi_tiberias', label: { he: 'עירוני טבריה (מוניטין 49 · אתגר)', en: 'Ironi Tiberias (Rep 49 · Rebuild)' } },
 ];
 
 const FIRST_NAMES_IL = ['אור', 'דניאל', 'יונתן', 'איתי', 'נועם', 'תומר', 'עומר', 'אדם', 'גיא', 'יואב', 'רון', 'עידו', 'מאור', 'ליאור', 'בן', 'אליאב'];
@@ -1248,7 +1427,7 @@ function makePlayersForClubs(clubs: Club[]): FootballPlayer[] {
       appearances: 0,
       isStarter: false,
       isYouth: true,
-      clubId: 'sc_coast',
+      clubId: 'ms_ashdod',
       statusNote: { he: 'ילד פלא מבטיח — מחיר אטרקטיבי!', en: 'Breakout wonderkid — smart investment!' },
       releaseClauseEur: 3_500_000,
       promisedRole: 'prospect',
@@ -1819,15 +1998,19 @@ function makeInventory(startPath: StartPath): InventoryItem[] {
 
 export function createNewGameState(params: {
   playerName: string;
+  username?: string;
   startPath: StartPath;
   chosenClubId: string;
   language: 'he' | 'en';
   currency: 'EUR' | 'ILS';
   suitColor: string;
 }): GameState {
-  const clubs = makeInitialClubs();
+  const clubs = [...makeAllIsraeliLeagueClubs(), ...makeEuropeanGiants()];
+  // Keep makeInitialClubs/makeRoundRobinFixtures unused reference avoided below
+  void makeInitialClubs;
+  void makeRoundRobinFixtures;
   const players = makePlayersForClubs(clubs);
-  const fixtures = makeRoundRobinFixtures(clubs);
+  const fixtures = makeFull14LeagueFixtures(clubs);
   const ownedClubId = params.startPath === 'club-owner' ? params.chosenClubId : null;
   const ownedClub = ownedClubId ? clubs.find((c) => c.id === ownedClubId) : null;
 
@@ -2034,6 +2217,18 @@ export function createNewGameState(params: {
       streetGoalsScored: 0,
       speedTrapsTriggered: 0,
       radioStation: 'off',
+      visitedRaanana: false,
+      fifaWins: 0,
+      fifaGoals: 0,
     },
+    username: params.username?.trim() || params.playerName.trim() || 'guest',
+    formation: '4-3-3',
+    actionLog: [
+      {
+        ts: Date.now(),
+        day: 1,
+        text: ownedClub ? `התחלת קריירה כבעלים של ${ownedClub.name.he}` : 'התחלת דרך עצמאית בעיר',
+      },
+    ],
   };
 }

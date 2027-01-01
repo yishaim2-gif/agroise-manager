@@ -10,8 +10,19 @@ import {
 } from './core/i18n';
 import { formatMoney } from './core/currency';
 import { SoundEngine } from './core/audio';
-import { hasAnySave, loadLatestSave, saveToSlot } from './core/saveManager';
+import {
+  getActiveUsername,
+  hasAnySave,
+  listUsernameProfiles,
+  loadForUsername,
+  loadLatestSave,
+  recordUserAction,
+  saveForUsername,
+  saveToSlot,
+  setActiveUsername,
+} from './core/saveManager';
 import { GARAGE_PAINT_SWATCHES, LANDMARKS, STARTER_CLUB_OPTIONS, createNewGameState } from './data/worldData';
+import { getClubCrestSvg } from './data/clubCrests';
 import {
   advanceGameTime,
   getNextPlayerFixture,
@@ -21,6 +32,7 @@ import {
   type SimToast,
 } from './game/simulation';
 import { AgroiseWorld3D, type WorldTelemetry } from './game/world3d';
+import { FifaMatch3D } from './game/fifaMatch3d';
 import { drawCityMap } from './ui/mapCanvas';
 import { PhoneOverlay } from './ui/phoneUI';
 import { MatchdayViewer } from './ui/matchdayUI';
@@ -42,6 +54,7 @@ class AgroiseApp {
   private world!: AgroiseWorld3D;
   private phone!: PhoneOverlay;
   private matchViewer = new MatchdayViewer();
+  private fifaMatch = new FifaMatch3D();
   private audio = new SoundEngine();
   private state: GameState;
   private titleEl: HTMLElement | null = null;
@@ -125,6 +138,7 @@ class AgroiseApp {
       onToast: (t) => this.showToast(t),
       onStateChanged: () => this.onStateUpdated(),
       onStartMatch: () => this.startMatchday(),
+      onStartFifaMatch: () => this.startFifaMatch(),
       onTeleport: (lmId) => {
         this.world.teleportNear(lmId);
         this.audio.playTone(360, 0.18, 'sine', 0.05);
@@ -214,6 +228,7 @@ class AgroiseApp {
     else if (kind === 'wanted') this.audio.playCrisisRing();
 
     this.showEventPopup(banner, kind);
+    recordUserAction(this.state, lt(banner, this.state.settings.language));
     this.refreshHUD();
   }
 
@@ -229,12 +244,14 @@ class AgroiseApp {
 
   private showTitleScreen(): void {
     let startPath: StartPath = 'club-owner';
-    let chosenClubId = 'ironi_tiberias';
+    let chosenClubId = 'maccabi_ta';
     let lang: Language = this.state.settings.language;
     let cur: Currency = this.state.settings.currency;
     let suit = SUIT_COLORS[0];
     let nameVal = lang === 'he' ? 'יו״ר צעיר' : 'Young Chairman';
+    let usernameVal = getActiveUsername() || '';
     const hasSave = hasAnySave();
+    const savedProfiles = listUsernameProfiles();
 
     const el = document.createElement('div');
     el.className = 'title-overlay';
@@ -253,12 +270,32 @@ class AgroiseApp {
             </div>
           </div>
           <h1>${lt(UI.titleMain, lang)}</h1>
-          <p class="title-tagline">${lang === 'he' ? 'עולם פתוח ענק בסגנון GTA: עיר חופית, מסוק, סירת מירוץ, דריפט וניטרו, רמפות פעלולים, משטרה, מרוצי רחוב ובעלות על מועדון כדורגל.' : 'Expanded GTA-inspired open world: coastal city, helicopter, speedboat, drift & nitro, stunt ramps, police chases, street races & football empire.'}</p>
+          <p class="title-tagline">${lang === 'he' ? '2 ערים (א גרויסע סיטי + רעננה בגשר הענק), מטוס סילון, מסוק, 8 ניידות משטרה, 14 קבוצות ליגת העל עם סמלים, כדורגל 3D FIFA מלא ושמירה לפי שם משתמש ללא הרשמה!' : '2 Cities (Agroise + Ra’anana via Giant Bridge), private jet, helicopter, 8 police cruisers, all 14 Israeli Premier League clubs + crests, full 3D FIFA match & username vault!'}</p>
 
-          <div style="margin-bottom:14px;">
-            <label class="field-label">${lang === 'he' ? 'שם הדמות שלך' : 'Your Character Name'}</label>
-            <input class="text-input" id="t-name" value="${nameVal}" maxlength="28" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+            <div>
+              <label class="field-label">${lang === 'he' ? 'שם משתמש (שמירה ללא הרשמה)' : 'Username (No Signup Save)'}</label>
+              <input class="text-input" id="t-username" value="${usernameVal}" placeholder="${lang === 'he' ? 'לדוגמה: yishai' : 'e.g. player1'}" maxlength="24" />
+            </div>
+            <div>
+              <label class="field-label">${lang === 'he' ? 'שם הדמות שלך' : 'Your Character Name'}</label>
+              <input class="text-input" id="t-name" value="${nameVal}" maxlength="28" />
+            </div>
           </div>
+
+          ${
+            savedProfiles.length > 0
+              ? `<div style="margin-bottom:12px;">
+                  <label class="field-label">${lang === 'he' ? 'טען משתמש שמור בלחיצה אחת:' : 'Quick-load saved username:'}</label>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${savedProfiles
+                      .slice(0, 6)
+                      .map((p) => `<button class="btn btn-gold" data-quick-user="${p.username}">👤 ${p.username} (D${p.day})</button>`)
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
 
           <label class="field-label">${lang === 'he' ? 'בחר מסלול התחלה' : 'Choose Starting Path'}</label>
           <div class="path-grid">
@@ -268,22 +305,27 @@ class AgroiseApp {
             </button>
             <button class="path-btn ${startPath === 'club-owner' ? 'active' : ''}" id="t-owner">
               <strong>👑 ${lang === 'he' ? 'התחל כבעל מועדון' : 'Start as Club Owner'}</strong>
-              <span>${lang === 'he' ? 'קבל שליטה מיידית על אצטדיון, סגל, תקציב ומשרד יו״ר.' : 'Take immediate command of a stadium, squad, and boardroom.'}</span>
+              <span>${lang === 'he' ? 'קבל שליטה מיידית על כל אחת מ־14 קבוצות ליגת העל!' : 'Immediate command of any of the 14 Israeli Premier League clubs!'}</span>
             </button>
           </div>
 
           ${
             startPath === 'club-owner'
               ? `<div style="margin-bottom:14px;">
-                   <label class="field-label">${lang === 'he' ? 'בחר מועדון פתיחה' : 'Starter Club'}</label>
-                   <select class="select-input" id="t-club">
-                     ${STARTER_CLUB_OPTIONS.map((o) => `<option value="${o.id}" ${o.id === chosenClubId ? 'selected' : ''}>${lt(o.label, lang)}</option>`).join('')}
-                   </select>
+                   <label class="field-label">${lang === 'he' ? 'בחר מועדון פתיחה (כל 14 קבוצות ליגת העל)' : 'Starter Club (All 14 Israeli Premier League Clubs)'}</label>
+                   <div style="display:flex;align-items:center;gap:12px;">
+                     <div id="t-club-crest" style="display:flex;align-items:center;justify-content:center;width:54px;height:58px;border-radius:10px;background:rgba(15,23,42,0.75);border:1px solid rgba(255,255,255,0.14);flex-shrink:0;">
+                       ${getClubCrestSvg(chosenClubId, 42)}
+                     </div>
+                     <select class="select-input" id="t-club" style="flex:1;">
+                       ${STARTER_CLUB_OPTIONS.map((o) => `<option value="${o.id}" ${o.id === chosenClubId ? 'selected' : ''}>${lt(o.label, lang)}</option>`).join('')}
+                     </select>
+                   </div>
                  </div>`
               : ''
           }
 
-          <div style="margin-bottom:20px;">
+          <div style="margin-bottom:18px;">
             <label class="field-label">${lang === 'he' ? 'צבע חליפת הבעלים' : 'Chairman Suit Color'}</label>
             <div class="suit-swatches">
               ${SUIT_COLORS.map((c) => `<button class="swatch ${c === suit ? 'active' : ''}" data-suit="${c}" style="background:${c};" aria-label="suit color"></button>`).join('')}
@@ -295,11 +337,12 @@ class AgroiseApp {
             ${hasSave ? `<button class="btn btn-gold btn-lg" id="t-continue">↺ ${lang === 'he' ? 'המשך מהשמירה האחרונה' : 'Continue Saved Game'}</button>` : ''}
           </div>
           <p style="margin-top:12px;font-size:11px;color:var(--text-muted);text-align:center;">
-            ${lang === 'he' ? 'WASD תנועה · E אינטראקציה · F רכב/מסוק/סירה · Shift ניטרו · C דריפט · V זימון רכב · T מרוץ · J VIP · R רדיו · H צופר' : 'WASD Move · E Interact · F Vehicle/Heli/Boat · Shift Nitro · C Drift · V Summon Car · T Race · J VIP · R Radio · H Horn'}
+            ${lang === 'he' ? 'WASD תנועה · E כניסה/טיסה/מטוס · F רכב · Shift ניטרו · C דריפט · V זימון · T מרוץ · G זיקוקים · L תותח · מזרחה = גשר הענק לרעננה!' : 'WASD Move · E Enter/Jet/Heli · F Vehicle · Shift Nitro · C Drift · V Summon · T Race · G Fireworks · L Cannon · East = Giant Bridge to Ra’anana!'}
           </p>
         </div>
       `;
 
+      el.querySelector('#t-username')?.addEventListener('input', (ev) => { usernameVal = (ev.target as HTMLInputElement).value; });
       el.querySelector('#t-name')?.addEventListener('input', (ev) => { nameVal = (ev.target as HTMLInputElement).value; });
       el.querySelector('#t-he')?.addEventListener('click', () => { lang = 'he'; drawTitle(); });
       el.querySelector('#t-en')?.addEventListener('click', () => { lang = 'en'; drawTitle(); });
@@ -307,12 +350,43 @@ class AgroiseApp {
       el.querySelector('#t-ils')?.addEventListener('click', () => { cur = 'ILS'; drawTitle(); });
       el.querySelector('#t-self')?.addEventListener('click', () => { startPath = 'self-made'; drawTitle(); });
       el.querySelector('#t-owner')?.addEventListener('click', () => { startPath = 'club-owner'; drawTitle(); });
-      el.querySelector('#t-club')?.addEventListener('change', (ev) => { chosenClubId = (ev.target as HTMLSelectElement).value; });
+      el.querySelector('#t-club')?.addEventListener('change', (ev) => {
+        chosenClubId = (ev.target as HTMLSelectElement).value;
+        const crestWrap = el.querySelector('#t-club-crest');
+        if (crestWrap) crestWrap.innerHTML = getClubCrestSvg(chosenClubId, 42);
+      });
+      el.querySelectorAll<HTMLButtonElement>('[data-quick-user]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const u = b.dataset.quickUser!;
+          const loaded = loadForUsername(u);
+          if (loaded) {
+            setActiveUsername(u);
+            this.beginGame(loaded);
+          }
+        })
+      );
       el.querySelectorAll<HTMLButtonElement>('[data-suit]').forEach((b) =>
         b.addEventListener('click', () => { suit = b.dataset.suit!; drawTitle(); })
       );
       el.querySelector('#t-start')?.addEventListener('click', () => {
-        this.beginGame(createNewGameState({ playerName: nameVal, startPath, chosenClubId, language: lang, currency: cur, suitColor: suit }));
+        const finalUser = usernameVal.trim() || nameVal.trim() || 'guest';
+        setActiveUsername(finalUser);
+        const existing = loadForUsername(finalUser);
+        const ns = createNewGameState({
+          playerName: nameVal,
+          username: finalUser,
+          startPath,
+          chosenClubId,
+          language: lang,
+          currency: cur,
+          suitColor: suit,
+        });
+        saveForUsername(ns, finalUser);
+        if (existing && usernameVal.trim()) {
+          // Keep user-requested fresh start while saving under chosen username
+          recordUserAction(ns, `התחלת שמירה חדשה עבור ${finalUser}`);
+        }
+        this.beginGame(ns);
       });
       el.querySelector('#t-continue')?.addEventListener('click', () => {
         const loaded = loadLatestSave();
@@ -330,6 +404,7 @@ class AgroiseApp {
     this.titleEl?.remove();
     this.titleEl = null;
     this.state = newState;
+    if (this.state.username) setActiveUsername(this.state.username);
     this.applyDirection();
     this.audio.setRadioStation(this.state.openWorld.radioStation);
     this.world.syncState(this.state);
@@ -341,14 +416,15 @@ class AgroiseApp {
     this.showToast({
       kind: 'success',
       text: {
-        he: `ברוך הבא לעיר הגדולה, ${this.state.player.name}! לחץ ? לכל הפקודות.`,
-        en: `Welcome to the metropolis, ${this.state.player.name}! Press ? for all controls.`,
+        he: `ברוך הבא ${this.state.player.name} (${this.state.username || 'guest'})! גשר הענק לרעננה פתוח במזרח.`,
+        en: `Welcome ${this.state.player.name} (${this.state.username || 'guest'})! Giant Bridge to Ra’anana is open east.`,
       },
     });
   }
 
   private loadGameState(newState: GameState): void {
     this.state = newState;
+    if (this.state.username) setActiveUsername(this.state.username);
     this.applyDirection();
     this.audio.setRadioStation(this.state.openWorld.radioStation);
     this.world.syncState(this.state);
@@ -369,7 +445,10 @@ class AgroiseApp {
       this.updateAmbience();
     }, 1000);
     this.autosaveTimer = window.setInterval(() => {
-      if (this.state.started) saveToSlot(this.state, 'auto');
+      if (this.state.started) {
+        saveToSlot(this.state, 'auto');
+        saveForUsername(this.state, this.state.username || this.state.player.name || 'guest');
+      }
     }, 25_000);
   }
 
@@ -412,6 +491,7 @@ class AgroiseApp {
             <small>${club ? club.shortCode : lt(UI.clubCash, lang)}</small>
             <span id="hud-c-cash">${club ? formatMoney(club.budgetEur, cur, true, lang) : lt(UI.noClub, lang)}</span>
           </div>
+          <button class="hud-pill" id="hud-user-btn" style="cursor:pointer;" title="${lang === 'he' ? 'החלף שם משתמש / יומן פעולות' : 'Username Vault & Log'}">👤 ${s.username || s.player.name}</button>
           <button class="hud-pill" id="hud-radio-btn" style="cursor:pointer;">📻 ${RADIO_LABELS[s.openWorld.radioStation]}</button>
           <button class="hud-pill" id="hud-mute" style="cursor:pointer;">${s.settings.muted ? '🔇' : '🔊'}</button>
           <button class="hud-pill" id="hud-help" style="cursor:pointer;">?</button>
@@ -420,10 +500,12 @@ class AgroiseApp {
 
         <div class="minimap-wrap">
           <div class="wanted-bar" id="hud-wanted" style="display:none;"></div>
-          <div class="minimap-box" id="hud-minimap-btn" title="${lang === 'he' ? 'פתח מפת Waze' : 'Open Waze Map'}">
-            <canvas id="hud-minimap" width="144" height="144"></canvas>
+          <div class="minimap-box" id="hud-minimap-btn" title="${lang === 'he' ? 'פתח מפת Waze (שתי הערים)' : 'Open Dual-City Waze Map'}" style="width:196px;height:106px;">
+            <canvas id="hud-minimap" width="196" height="106"></canvas>
           </div>
           <div class="gta-quick-bar">
+            <button class="quick-chip" id="qc-raanana">🌉 ${lang === 'he' ? 'רעננה' : 'Ra’anana'}</button>
+            <button class="quick-chip" id="qc-fifa">🎮 FIFA 3D</button>
             <button class="quick-chip" id="qc-car">🚗 ${lang === 'he' ? 'רכב' : 'Car'} (V)</button>
             <button class="quick-chip" id="qc-race">🏁 ${lang === 'he' ? 'מרוץ' : 'Race'} (T)</button>
             <button class="quick-chip" id="qc-vip">🚕 VIP</button>
@@ -489,9 +571,17 @@ class AgroiseApp {
     if (this.minimapCanvas) drawCityMap(this.minimapCanvas, s, false);
 
     this.hudLayer.querySelector('#hud-minimap-btn')?.addEventListener('click', () => this.openPhone('map'));
+    this.hudLayer.querySelector('#hud-user-btn')?.addEventListener('click', () => this.openPhone('saves'));
     this.hudLayer.querySelector('#hud-mission-chip')?.addEventListener('click', () => this.openPhone('missions'));
     this.hudLayer.querySelector('#hud-radio-btn')?.addEventListener('click', () => this.cycleRadio());
     this.hudLayer.querySelector('#hud-help')?.addEventListener('click', () => this.toggleControlsDrawer());
+    this.hudLayer.querySelector('#qc-raanana')?.addEventListener('click', () => {
+      this.world.teleportNear('raanana_ahuza');
+      recordUserAction(this.state, 'מעבר מהיר לרעננה דרך הגשר הענק');
+      this.showToast({ kind: 'success', text: { he: '🌉 הגעת לרעננה! פארק רעננה, שדרות אחוזה ואצטדיון לויטה סביבך.', en: '🌉 Welcome to Ra’anana! Park, Ahuza Blvd & Levita Stadium await.' } });
+      this.refreshHUD();
+    });
+    this.hudLayer.querySelector('#qc-fifa')?.addEventListener('click', () => this.startFifaMatch());
     this.hudLayer.querySelector('#qc-car')?.addEventListener('click', () => this.world.summonCar());
     this.hudLayer.querySelector('#qc-race')?.addEventListener('click', () => this.world.startStreetRace());
     this.hudLayer.querySelector('#qc-vip')?.addEventListener('click', () => this.world.startVipRide());
@@ -768,6 +858,12 @@ class AgroiseApp {
     rewards.forEach((t) => { this.showToast(t); if (t.kind === 'success') this.audio.playMissionComplete(); });
 
     if (lm.id === 'stadium') { this.startMatchday(); return; }
+    if (lm.id === 'raanana_stadium') { this.startFifaMatch(); return; }
+    if (lm.id === 'raanana_garage') { this.showTurboGarage(); return; }
+    if (lm.id === 'bridge_gate') {
+      this.world.teleportNear(this.state.player.x < 220 ? 'raanana_ahuza' : 'gas_station');
+      return;
+    }
     if (lm.interior && lm.interior !== 'none') {
       this.world.enterInterior(lm.interior);
       this.audio.playTone(300, 0.14, 'triangle', 0.06);
@@ -783,12 +879,15 @@ class AgroiseApp {
     el.className = 'modal-backdrop';
     el.innerHTML = `
       <div class="crisis-card" style="border-color:#22d3ee;">
-        <h3>🚌 ${lang === 'he' ? 'תחבורה ציבורית — בחר יעד' : 'Public Bus Transit — Pick Destination'}</h3>
+        <h3>🚌 ${lang === 'he' ? 'תחבורה ציבורית — שתי הערים + רעננה!' : 'Public Bus Transit — Both Cities & Ra’anana!'}</h3>
         <div style="display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow-y:auto;">
-          ${['stadium', 'club_hq', 'helipad', 'gas_station', 'race_hub', 'central_park', 'nightclub', 'marina_pier', 'beach_west', 'airport', 'sky_plaza', 'highway_overlook']
+          ${[
+            'bridge_gate', 'raanana_ahuza', 'raanana_park', 'raanana_stadium', 'raanana_hitech', 'raanana_villas', 'raanana_garage',
+            'stadium', 'club_hq', 'helipad', 'gas_station', 'race_hub', 'central_park', 'nightclub', 'marina_pier', 'beach_west', 'airport', 'sky_plaza', 'highway_overlook',
+          ]
             .map((id) => {
-              const lm = LANDMARKS.find((l) => l.id === id)!;
-              return `<button class="btn" data-bus-to="${id}">📍 ${lt(lm.name, lang)}</button>`;
+              const lm = LANDMARKS.find((l) => l.id === id);
+              return lm ? `<button class="btn" data-bus-to="${id}">📍 ${lt(lm.name, lang)}</button>` : '';
             })
             .join('')}
         </div>
@@ -839,7 +938,35 @@ class AgroiseApp {
     this.matchViewer.open(this.state, fx, {
       onGoal: () => this.audio.playGoalRoar(),
       onWhistle: () => this.audio.playWhistle(),
-      onClose: () => this.onStateUpdated(),
+      onClose: () => {
+        recordUserAction(this.state, 'צפייה במשחק חי באצטדיון');
+        this.onStateUpdated();
+      },
+    });
+  }
+
+  private startFifaMatch(): void {
+    this.audio.unlock();
+    const fx = getNextPlayerFixture(this.state) ?? this.state.fixtures[0];
+    if (!fx) { this.showToast({ kind: 'info', text: { he: 'אין משחקים זמינים כרגע', en: 'No fixtures available' } }); return; }
+    this.fifaMatch.open(this.state, fx, {
+      onGoal: () => this.audio.playGoalRoar(),
+      onWhistle: () => this.audio.playWhistle(),
+      onKick: () => this.audio.playTone(135, 0.08, 'triangle', 0.14),
+      onClose: (homeScore, awayScore, userWon, userGoals) => {
+        recordUserAction(
+          this.state,
+          `משחק 3D FIFA הסתיים: ${homeScore}–${awayScore}${userWon ? ' (ניצחון!)' : ''} (${userGoals} שערים)`
+        );
+        this.onStateUpdated();
+        this.showToast({
+          kind: userWon ? 'success' : 'info',
+          text: {
+            he: `סיום משחק 3D FIFA: ${homeScore}–${awayScore}${userWon ? ' — ניצחון ענק!' : ''}`,
+            en: `3D FIFA Full Time: ${homeScore}–${awayScore}${userWon ? ' — Victory!' : ''}`,
+          },
+        });
+      },
     });
   }
 
@@ -855,6 +982,7 @@ class AgroiseApp {
     this.world.syncState(this.state);
     this.renderHUD();
     saveToSlot(this.state, 'auto');
+    saveForUsername(this.state, this.state.username || this.state.player.name || 'guest');
   }
 
   private showToast(toast: SimToast): void {

@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 import type { GameState, InteriorId, Language, LocalizedText, VehicleItem, VehicleMode, WorldLandmark } from '../core/types';
 import {
+  BRIDGE_END_X,
+  BRIDGE_START_X,
   COAST_Z,
   COLLECTIBLE_SPOTS,
   LANDMARKS,
+  RAANANA_CENTER_X,
   ROAD_CENTERS,
   ROAD_WIDTH,
   SPEED_CAMERAS,
   STREET_RACE_TRACKS,
   STUNT_RAMPS,
   VIP_DROPOFF_SPOTS,
+  WORLD_EAST_LIMIT,
   WORLD_HALF_SIZE,
 } from '../data/worldData';
 import { isWednesdaySecretWindow, lt } from '../core/i18n';
@@ -29,6 +33,7 @@ import {
   type SkyDomeHandle,
 } from './gta6Graphics';
 import { buildGTA6WorldPack, type GTA6PackHandles } from './gta6WorldPack';
+import { buildRaananaAndBridge, type RaananaHandles } from './raananaWorld';
 
 interface ColliderBox {
   minX: number;
@@ -199,35 +204,114 @@ function buildHumanMesh(suitColor: string, accentColor = '#d8ad4c'): {
   torsoMat: THREE.MeshStandardMaterial;
 } {
   const group = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: '#e6be9a', roughness: 0.7 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 });
-  const torsoMat = new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.45, metalness: 0.1 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.65 });
-  const tieMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.35 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#e2b591', roughness: 0.58, metalness: 0.04 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.78 });
+  const torsoMat = new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.42, metalness: 0.12 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.5 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: '#141923', roughness: 0.62 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: '#0b0e14', roughness: 0.35, metalness: 0.2 });
+  const tieMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.3, metalness: 0.25 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
 
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.24), pantsMat);
-  leftLeg.position.set(-0.15, 0.41, 0);
+  // Tapered legs with shoes attached so stride animates realistically
+  const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.09, 0.82, 10), pantsMat);
+  leftLeg.position.set(-0.13, 0.46, 0);
   leftLeg.castShadow = true;
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 0.24), pantsMat);
-  rightLeg.position.set(0.15, 0.41, 0);
+  const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.11, 0.31), shoeMat);
+  lShoe.position.set(0, -0.41, 0.06);
+  leftLeg.add(lShoe);
+
+  const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.09, 0.82, 10), pantsMat);
+  rightLeg.position.set(0.13, 0.46, 0);
   rightLeg.castShadow = true;
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.86, 0.34), torsoMat);
-  torso.position.set(0, 1.24, 0);
+  const rShoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.11, 0.31), shoeMat);
+  rShoe.position.set(0, -0.41, 0.06);
+  rightLeg.add(rShoe);
+
+  // Pelvis / belt with gold buckle
+  const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.23, 0.16, 12), pantsMat);
+  hips.position.set(0, 0.9, 0);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.248, 0.248, 0.06, 12), shoeMat);
+  belt.position.set(0, 0.97, 0);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.065, 0.04), tieMat);
+  buckle.position.set(0, 0.97, 0.24);
+
+  // Athletic tapered jacket torso + shirt V + lapels + tie
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.295, 0.235, 0.72, 12), torsoMat);
+  torso.scale.set(1.06, 1, 0.66);
+  torso.position.set(0, 1.33, 0);
   torso.castShadow = true;
-  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.04), tieMat);
-  tie.position.set(0, 1.3, 0.18);
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.18), torsoMat);
-  leftArm.position.set(-0.42, 1.24, 0);
+
+  const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.44, 6, 10), torsoMat);
+  shoulders.rotation.z = Math.PI / 2;
+  shoulders.position.set(0, 1.62, 0);
+  shoulders.castShadow = true;
+
+  const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.06), shirtMat);
+  shirtFront.position.set(0, 1.44, 0.165);
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.42, 0.03), tieMat);
+  tie.position.set(0, 1.38, 0.2);
+
+  // Tapered arms with rounded hands
+  const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.068, 0.64, 9), torsoMat);
+  leftArm.position.set(-0.37, 1.3, 0);
   leftArm.castShadow = true;
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.18), torsoMat);
-  rightArm.position.set(0.42, 1.24, 0);
+  const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), skinMat);
+  lHand.position.set(0, -0.35, 0);
+  leftArm.add(lHand);
+
+  const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.068, 0.64, 9), torsoMat);
+  rightArm.position.set(0.37, 1.3, 0);
   rightArm.castShadow = true;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), skinMat);
-  head.position.set(0, 1.92, 0);
+  const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.072, 8, 8), skinMat);
+  rHand.position.set(0, -0.35, 0);
+  rightArm.add(rHand);
+
+  // Neck + rounded head + facial features + sculpted hair
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.095, 0.16, 10), skinMat);
+  neck.position.set(0, 1.74, 0);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.205, 16, 14), skinMat);
+  head.scale.set(0.92, 1.08, 0.96);
+  head.position.set(0, 1.98, 0);
   head.castShadow = true;
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.45), hairMat);
-  hair.position.set(0, 2.13, -0.02);
-  group.add(leftLeg, rightLeg, torso, tie, leftArm, rightArm, head, hair);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.075, 6), skinMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, 1.97, 0.195);
+
+  const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), eyeMat);
+  lEye.position.set(-0.07, 2.01, 0.175);
+  const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), eyeMat);
+  rEye.position.set(0.07, 2.01, 0.175);
+
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.212, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+  hair.scale.set(0.95, 1.02, 1.0);
+  hair.position.set(0, 2.02, -0.015);
+
+  const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.14), hairMat);
+  backHair.position.set(0, 1.97, -0.14);
+
+  group.add(
+    leftLeg,
+    rightLeg,
+    hips,
+    belt,
+    buckle,
+    torso,
+    shoulders,
+    shirtFront,
+    tie,
+    leftArm,
+    rightArm,
+    neck,
+    head,
+    nose,
+    lEye,
+    rEye,
+    hair,
+    backHair
+  );
   return { group, leftLeg, rightLeg, leftArm, rightArm, torsoMat };
 }
 
@@ -339,6 +423,8 @@ export class AgroiseWorld3D {
   private skyDome!: SkyDomeHandle;
   private ocean!: OceanShaderHandle;
   private gta6Pack!: GTA6PackHandles;
+  private raanana!: RaananaHandles;
+  private inJetMode = false;
   private cameraShake = 0;
   private stormLightningCooldown = 3.5;
 
@@ -393,9 +479,9 @@ export class AgroiseWorld3D {
   // Interiors
   private interiorGroup = new THREE.Group();
   private interiorRoomMeshes: Map<InteriorId, THREE.Group> = new Map();
-  private interiorExitPos = new THREE.Vector3(500, 0, 6);
-  private interiorActionPos = new THREE.Vector3(500, 0, -2);
-  private interiorPlayerX = 500;
+  private interiorExitPos = new THREE.Vector3(1800, 0, 6);
+  private interiorActionPos = new THREE.Vector3(1800, 0, -2);
+  private interiorPlayerX = 1800;
   private interiorPlayerZ = 4;
 
   // Input state
@@ -425,6 +511,7 @@ export class AgroiseWorld3D {
   private nearbyLandmark: WorldLandmark | null = null;
   private nearCar = false;
   private nearHeli = false;
+  private nearJet = false;
   private nearBoat = false;
   private nearInteriorExit = false;
   private nearInteriorAction = false;
@@ -437,13 +524,13 @@ export class AgroiseWorld3D {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#6db8e8');
-    this.scene.fog = new THREE.FogExp2('#8cc8f0', 0.0024);
+    this.scene.fog = new THREE.FogExp2('#8cc8f0', 0.0014);
 
     this.camera = new THREE.PerspectiveCamera(
       58,
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
       0.5,
-      680
+      1650
     );
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -464,7 +551,7 @@ export class AgroiseWorld3D {
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 420;
-    const d = 170;
+    const d = 175;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -485,6 +572,9 @@ export class AgroiseWorld3D {
       this.colliders.push({ minX, maxX, minZ, maxZ });
     });
     this.gta6Pack = buildGTA6WorldPack(this.scene, (minX, maxX, minZ, maxZ) => {
+      this.colliders.push({ minX, maxX, minZ, maxZ });
+    });
+    this.raanana = buildRaananaAndBridge(this.scene, (minX, maxX, minZ, maxZ) => {
       this.colliders.push({ minX, maxX, minZ, maxZ });
     });
     this.buildTreesAndLamps();
@@ -653,10 +743,12 @@ export class AgroiseWorld3D {
     }
 
     if (this.vehicleMode === 'car') {
-      if (this.nearbyLandmark?.id === 'gas_station') {
+      if (this.nearbyLandmark?.id === 'gas_station' || this.nearbyLandmark?.id === 'raanana_garage') {
         this.callbacks.onOpenGarage();
       } else if (this.nearbyLandmark?.id === 'race_hub') {
         this.startStreetRace();
+      } else if (this.nearbyLandmark?.id === 'bridge_gate') {
+        this.teleportNear(this.state.player.x < BRIDGE_START_X ? 'raanana_ahuza' : 'gas_station');
       } else if (this.nearbyLandmark) {
         this.callbacks.onEnterLandmark(this.nearbyLandmark);
       } else {
@@ -665,13 +757,32 @@ export class AgroiseWorld3D {
       return;
     }
 
-    if (this.nearHeli) {
+    if (this.nearJet) {
+      this.inJetMode = true;
+      this.heliX = this.raanana.runwayJet.position.x;
+      this.heliY = Math.max(0.8, this.raanana.runwayJet.position.y);
+      this.heliZ = this.raanana.runwayJet.position.z;
+      this.heliRotY = this.raanana.runwayJet.rotation.y;
+      this.heliSpeed = 12;
       this.vehicleMode = 'heli';
       this.state.player.inVehicle = true;
       this.callbacks.onRewardEvent(
         0,
         0,
-        { he: '🚁 Space המראה · C/Shift נחיתה · WASD טיסה!', en: '🚁 Space Ascend · C/Shift Descend · WASD Fly!' },
+        { he: '✈️ המראה במטוס הסילון הפרטי! טוס לרעננה תוך שניות!', en: '✈️ Private Jet Airborne! Fly to Ra’anana in seconds!' },
+        'checkpoint'
+      );
+      return;
+    }
+
+    if (this.nearHeli) {
+      this.inJetMode = false;
+      this.vehicleMode = 'heli';
+      this.state.player.inVehicle = true;
+      this.callbacks.onRewardEvent(
+        0,
+        0,
+        { he: '🚁 Space המראה · C/Shift נחיתה · WASD טיסה לרעננה!', en: '🚁 Space Ascend · C/Shift Descend · WASD Fly to Ra’anana!' },
         'checkpoint'
       );
       return;
@@ -695,11 +806,14 @@ export class AgroiseWorld3D {
     }
 
     if (this.nearbyLandmark) {
-      if (this.nearbyLandmark.id === 'gas_station') {
+      if (this.nearbyLandmark.id === 'gas_station' || this.nearbyLandmark.id === 'raanana_garage') {
         this.callbacks.onOpenGarage();
       } else if (this.nearbyLandmark.id === 'race_hub') {
         this.startStreetRace();
+      } else if (this.nearbyLandmark.id === 'bridge_gate') {
+        this.teleportNear(this.state.player.x < BRIDGE_START_X ? 'raanana_ahuza' : 'gas_station');
       } else if (this.nearbyLandmark.id === 'helipad') {
+        this.inJetMode = false;
         this.vehicleMode = 'heli';
         this.state.player.inVehicle = true;
       } else if (this.nearbyLandmark.id === 'marina_pier') {
@@ -741,10 +855,18 @@ export class AgroiseWorld3D {
     if (this.vehicleMode === 'heli') {
       this.heliY = 0.4;
       this.heliSpeed = 0;
-      this.extras.heliRig.group.position.y = 0.4;
-      this.extras.heliRig.group.rotation.set(0, this.heliRotY, 0);
-      this.state.player.x = this.heliX + 3.2;
-      this.state.player.z = Math.min(COAST_Z + 12, this.heliZ);
+      if (this.inJetMode) {
+        this.raanana.runwayJet.position.set(this.heliX, 0.14, this.heliZ);
+        this.raanana.runwayJet.rotation.set(0, this.heliRotY, 0);
+        this.state.player.x = this.heliX + 5.5;
+        this.state.player.z = Math.min(COAST_Z + 12, this.heliZ);
+        this.inJetMode = false;
+      } else {
+        this.extras.heliRig.group.position.y = 0.4;
+        this.extras.heliRig.group.rotation.set(0, this.heliRotY, 0);
+        this.state.player.x = this.heliX + 3.2;
+        this.state.player.z = Math.min(COAST_Z + 12, this.heliZ);
+      }
       this.callbacks.onHeliUpdate(false, 0);
     } else if (this.vehicleMode === 'boat') {
       this.boatSpeed = 0;
@@ -760,9 +882,10 @@ export class AgroiseWorld3D {
     this.state.player.exteriorReturnX = this.state.player.x;
     this.state.player.exteriorReturnZ = this.state.player.z;
     this.vehicleMode = 'foot';
+    this.inJetMode = false;
     this.state.player.inVehicle = false;
     this.state.player.interior = interior;
-    this.interiorPlayerX = 500;
+    this.interiorPlayerX = 1800;
     this.interiorPlayerZ = 4.5;
     for (const [id, grp] of this.interiorRoomMeshes.entries()) {
       grp.visible = id === interior;
@@ -785,6 +908,7 @@ export class AgroiseWorld3D {
     if (!lm) return;
     this.state.player.interior = 'none';
     this.vehicleMode = 'foot';
+    this.inJetMode = false;
     this.state.player.inVehicle = false;
     if (lm.id === 'helipad') {
       this.state.player.x = this.heliX;
@@ -796,12 +920,22 @@ export class AgroiseWorld3D {
       this.state.player.z = COAST_Z + 42;
       return;
     }
-    const tx = lm.x + (lm.x > 0 ? -lm.width / 2 - 4 : lm.width / 2 + 4);
-    const tz = Math.min(COAST_Z + 12, lm.z + lm.depth / 2 + 4);
-    this.state.player.x = THREE.MathUtils.clamp(tx, -WORLD_HALF_SIZE + 12, WORLD_HALF_SIZE - 12);
-    this.state.player.z = THREE.MathUtils.clamp(tz, -WORLD_HALF_SIZE + 12, COAST_Z + 22);
-    this.carWorldX = this.state.player.x + 3.5;
-    this.carWorldZ = Math.min(COAST_Z + 10, this.state.player.z);
+    if (lm.id === 'bridge_gate') {
+      this.state.player.x = BRIDGE_START_X - 8;
+      this.state.player.z = 0;
+      this.carWorldX = BRIDGE_START_X - 13;
+      this.carWorldZ = 0;
+      this.carRotY = Math.PI / 2;
+      this.carWorldY = 0;
+      return;
+    }
+    const tx = lm.x > BRIDGE_END_X ? lm.x - lm.width / 2 - 4 : lm.x + (lm.x > 0 ? -lm.width / 2 - 4 : lm.width / 2 + 4);
+    const maxTz = lm.x > BRIDGE_END_X ? 114 : COAST_Z + 22;
+    const tz = Math.min(maxTz, lm.z + lm.depth / 2 + 4);
+    this.state.player.x = THREE.MathUtils.clamp(tx, -WORLD_HALF_SIZE + 12, WORLD_EAST_LIMIT - 14);
+    this.state.player.z = THREE.MathUtils.clamp(tz, lm.x > BRIDGE_END_X ? -114 : -WORLD_HALF_SIZE + 12, maxTz);
+    this.carWorldX = THREE.MathUtils.clamp(this.state.player.x + 3.5, -WORLD_HALF_SIZE + 12, WORLD_EAST_LIMIT - 14);
+    this.carWorldZ = Math.min(maxTz - 2, this.state.player.z);
     this.carWorldY = 0;
   }
 
@@ -1168,9 +1302,21 @@ export class AgroiseWorld3D {
   }
 
   private buildPoliceUnits(): void {
-    const spawns: Array<[number, number]> = [[165, -40], [-165, 40], [120, -140]];
-    for (const [x, z] of spawns) {
+    const spawns: Array<[number, number, boolean]> = [
+      [165, -40, false],
+      [-165, 40, false],
+      [120, -140, false],
+      [-90, -120, false],
+      [RAANANA_CENTER_X - 40, 14, true],
+      [RAANANA_CENTER_X + 45, -62, true],
+      [BRIDGE_END_X + 18, 6, true],
+      [0, 62, true],
+    ];
+    for (const [x, z, isSwat] of spawns) {
       const cruiser = buildPoliceCruiser();
+      if (isSwat) {
+        cruiser.group.scale.set(1.18, 1.24, 1.18);
+      }
       cruiser.group.position.set(x, 0.14, z);
       this.scene.add(cruiser.group);
       this.policeUnits.push({ mesh: cruiser.group, redMat: cruiser.redMat, blueMat: cruiser.blueMat, x, z, rotY: 0, speed: 0 });
@@ -1246,7 +1392,7 @@ export class AgroiseWorld3D {
     ];
     for (const c of configs) {
       const grp = new THREE.Group();
-      grp.position.set(500, 0, 0);
+      grp.position.set(1800, 0, 0);
       grp.visible = false;
       const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.2, 16), new THREE.MeshStandardMaterial({ color: c.floorColor, roughness: 0.7 }));
       const wallMat = new THREE.MeshStandardMaterial({ color: c.wallColor, roughness: 0.8 });
@@ -1306,11 +1452,33 @@ export class AgroiseWorld3D {
 
   private resolveCollisions(nx: number, nz: number, radius: number, allowSea = false): { x: number; z: number } {
     const maxZ = allowSea ? COAST_Z + 120 : COAST_Z + 24;
-    let rx = THREE.MathUtils.clamp(nx, -WORLD_HALF_SIZE + 6, WORLD_HALF_SIZE - 6);
-    let rz = THREE.MathUtils.clamp(nz, -WORLD_HALF_SIZE + 6, maxZ);
-    if (!allowSea && rz > COAST_Z + 18 && Math.abs(rx) > 7) {
-      rz = COAST_Z + 18;
+    let rx = THREE.MathUtils.clamp(nx, -WORLD_HALF_SIZE + 6, WORLD_EAST_LIMIT - 8);
+    let rz = nz;
+
+    if (!allowSea) {
+      if (rx > BRIDGE_START_X + 2 && rx < BRIDGE_END_X - 2) {
+        // Giant Suspension Bridge deck corridor
+        rz = THREE.MathUtils.clamp(rz, -8.8, 8.8);
+      } else if (rx >= BRIDGE_END_X - 2) {
+        // Ra'anana city landmass
+        rz = THREE.MathUtils.clamp(rz, -120, 120);
+      } else {
+        // Agroise City landmass
+        rz = THREE.MathUtils.clamp(rz, -WORLD_HALF_SIZE + 6, maxZ);
+        if (rz > COAST_Z + 18 && Math.abs(rx) > 7) rz = COAST_Z + 18;
+      }
+      // Prevent driving into channel water north/south of bridge opening from Agroise edge
+      if (rx > WORLD_HALF_SIZE - 8 && rx <= BRIDGE_START_X + 2 && Math.abs(rz) > 9.4) {
+        rx = WORLD_HALF_SIZE - 8;
+      }
+      // Prevent walking off Ra'anana western shore outside bridge opening
+      if (rx >= BRIDGE_END_X - 2 && rx < BRIDGE_END_X + 4 && Math.abs(rz) > 9.4) {
+        rx = BRIDGE_END_X + 4;
+      }
+    } else {
+      rz = THREE.MathUtils.clamp(rz, -WORLD_HALF_SIZE + 6, maxZ);
     }
+
     for (const box of this.colliders) {
       const cx = THREE.MathUtils.clamp(rx, box.minX, box.maxX);
       const cz = THREE.MathUtils.clamp(rz, box.minZ, box.maxZ);
@@ -1327,6 +1495,120 @@ export class AgroiseWorld3D {
       }
     }
     return { x: rx, z: rz };
+  }
+
+  /**
+   * Solid stunt ramp collision: prevents cars/players from passing through ramp sides or tall back faces,
+   * while allowing smooth climbing up the front sloped entrance.
+   */
+  private resolveRampCollision(
+    x: number,
+    z: number,
+    y: number,
+    radius: number
+  ): { x: number; z: number; blocked: boolean; deckHeight: number } {
+    let rx = x;
+    let rz = z;
+    let blocked = false;
+    let deckHeight = 0;
+
+    for (const r of STUNT_RAMPS) {
+      const dx = rx - r.x;
+      const dz = rz - r.z;
+      const cos = Math.cos(-r.rotY);
+      const sin = Math.sin(-r.rotY);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const hw = r.width / 2;
+      const hl = r.length / 2;
+
+      if (Math.abs(lx) < hw + radius && Math.abs(lz) < hl + radius) {
+        const clampedProgress = THREE.MathUtils.clamp((lz + hl) / r.length, 0, 1);
+        const hAtPoint = clampedProgress * r.height;
+
+        // If approaching the tall back wall while too low -> push out back
+        if (lz > hl - 0.6 && y < r.height - 0.7) {
+          const outLz = hl + radius;
+          const wCos = Math.cos(r.rotY);
+          const wSin = Math.sin(r.rotY);
+          rx = r.x + lx * wCos - outLz * wSin;
+          rz = r.z + lx * wSin + outLz * wCos;
+          blocked = true;
+          continue;
+        }
+
+        // If pressing against the solid side walls while below ramp surface -> push outward laterally
+        if (Math.abs(lx) > hw - 0.35 && hAtPoint > y + 0.65 && lz > -hl + 1.4) {
+          const signX = lx >= 0 ? 1 : -1;
+          const outLx = signX * (hw + radius);
+          const wCos = Math.cos(r.rotY);
+          const wSin = Math.sin(r.rotY);
+          rx = r.x + outLx * wCos - lz * wSin;
+          rz = r.z + outLx * wSin + lz * wCos;
+          blocked = true;
+          continue;
+        }
+
+        // On top of the ramp slope — smooth ride up
+        if (Math.abs(lx) <= hw + 0.2 && Math.abs(lz) <= hl + 0.2) {
+          deckHeight = Math.max(deckHeight, hAtPoint);
+        }
+      }
+    }
+
+    return { x: rx, z: rz, blocked, deckHeight };
+  }
+
+  /**
+   * Solid bounding-circle pushback against traffic cars, police cruisers, parked player car, heli, and jet.
+   */
+  private resolveDynamicVehicles(
+    x: number,
+    z: number,
+    radius: number,
+    ignoreCar: boolean
+  ): { x: number; z: number; hitTraffic: boolean; hitPolice: boolean; impactX: number; impactZ: number } {
+    let rx = x;
+    let rz = z;
+    let hitTraffic = false;
+    let hitPolice = false;
+    let impactX = rx;
+    let impactZ = rz;
+
+    const pushCircle = (cx: number, cz: number, minDist: number): boolean => {
+      const dx = rx - cx;
+      const dz = rz - cz;
+      const d = Math.hypot(dx, dz);
+      if (d < minDist) {
+        if (d > 0.001) {
+          rx = cx + (dx / d) * minDist;
+          rz = cz + (dz / d) * minDist;
+        } else {
+          rx = cx + minDist;
+        }
+        impactX = cx;
+        impactZ = cz;
+        return true;
+      }
+      return false;
+    };
+
+    for (const tc of this.traffic) {
+      if (pushCircle(tc.mesh.position.x, tc.mesh.position.z, radius + 2.15)) hitTraffic = true;
+    }
+    for (const cop of this.policeUnits) {
+      if (!cop.mesh.visible) continue;
+      if (pushCircle(cop.x, cop.z, radius + 2.35)) hitPolice = true;
+    }
+    if (!ignoreCar) {
+      pushCircle(this.carWorldX, this.carWorldZ, radius + 1.9);
+    }
+    if (this.vehicleMode !== 'heli') {
+      pushCircle(this.heliX, this.heliZ, radius + 3.2);
+      pushCircle(this.raanana.runwayJet.position.x, this.raanana.runwayJet.position.z, radius + 3.8);
+    }
+
+    return { x: rx, z: rz, hitTraffic, hitPolice, impactX, impactZ };
   }
 
   public launchFireworksShow(): void {
@@ -1664,14 +1946,24 @@ export class AgroiseWorld3D {
     this.extras.blimp.position.y = 70 + Math.sin(t * 0.4) * 2.5;
     this.extras.blimp.rotation.y = -t * 0.08;
 
-    // Animated Mediterranean sea ripples
-    const wPos = this.extras.waterGeo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < wPos.count; i++) {
-      const wx = wPos.getX(i);
-      const wz = wPos.getZ(i);
-      wPos.setY(i, this.extras.waterBaseY[i] + Math.sin(wx * 0.06 + t * 1.9) * 0.42 + Math.cos(wz * 0.08 + t * 1.4) * 0.35);
+    // Keep sky dome centered around camera so horizon encloses both cities cleanly
+    this.skyDome.mesh.position.x = this.camera.position.x;
+    this.skyDome.mesh.position.z = this.camera.position.z;
+
+    const timeFloat = this.state.clock.hour + this.state.clock.minute / 60;
+    const isNightNow = Math.max(0, Math.sin(((timeFloat - 6) / 14) * Math.PI)) < 0.22;
+    this.raanana.update(dt, t, isNightNow);
+
+    // Legacy water ripple mesh is replaced by GLSL ocean; skip CPU update if hidden
+    if (this.extras.waterMesh.visible) {
+      const wPos = this.extras.waterGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < wPos.count; i++) {
+        const wx = wPos.getX(i);
+        const wz = wPos.getZ(i);
+        wPos.setY(i, this.extras.waterBaseY[i] + Math.sin(wx * 0.06 + t * 1.9) * 0.42 + Math.cos(wz * 0.08 + t * 1.4) * 0.35);
+      }
+      wPos.needsUpdate = true;
     }
-    wPos.needsUpdate = true;
 
     // Park fountain droplets
     const fPos = this.extras.fountainDrops.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1749,7 +2041,7 @@ export class AgroiseWorld3D {
     const fwdInput = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0) - this.moveVec.y;
     const rightInput = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0) + this.moveVec.x;
     const speed = 7.4;
-    this.interiorPlayerX = THREE.MathUtils.clamp(this.interiorPlayerX + rightInput * speed * dt, 493, 507);
+    this.interiorPlayerX = THREE.MathUtils.clamp(this.interiorPlayerX + rightInput * speed * dt, 1793, 1807);
     this.interiorPlayerZ = THREE.MathUtils.clamp(this.interiorPlayerZ - fwdInput * speed * dt, -6.5, 6.8);
     const moving = Math.hypot(fwdInput, rightInput) > 0.12;
     if (moving) {
@@ -1788,40 +2080,64 @@ export class AgroiseWorld3D {
     const ascend = this.keys['Space'] || this.touchAscend ? 1 : 0;
     const descend = this.keys['ShiftLeft'] || this.keys['KeyC'] || this.touchDrift ? 1 : 0;
 
-    this.heliRotY -= turn * 1.9 * dt;
-    this.heliSpeed = THREE.MathUtils.lerp(this.heliSpeed, fwd * 44, dt * 2.4);
-    this.heliY = THREE.MathUtils.clamp(this.heliY + (ascend - descend) * 18 * dt, 0.4, 96);
+    const topSpd = this.inJetMode ? 96 : 46;
+    this.heliRotY -= turn * (this.inJetMode ? 1.55 : 1.9) * dt;
+    this.heliSpeed = THREE.MathUtils.lerp(this.heliSpeed, fwd * topSpd, dt * (this.inJetMode ? 1.8 : 2.4));
+    this.heliY = THREE.MathUtils.clamp(this.heliY + (ascend - descend) * (this.inJetMode ? 24 : 18) * dt, 0.4, this.inJetMode ? 130 : 96);
 
-    this.heliX = THREE.MathUtils.clamp(this.heliX + Math.sin(this.heliRotY) * this.heliSpeed * dt, -WORLD_HALF_SIZE + 10, WORLD_HALF_SIZE - 10);
+    this.heliX = THREE.MathUtils.clamp(this.heliX + Math.sin(this.heliRotY) * this.heliSpeed * dt, -WORLD_HALF_SIZE + 10, WORLD_EAST_LIMIT - 12);
     this.heliZ = THREE.MathUtils.clamp(this.heliZ + Math.cos(this.heliRotY) * this.heliSpeed * dt, -WORLD_HALF_SIZE + 10, COAST_Z + 115);
 
-    this.extras.heliRig.group.position.set(this.heliX, this.heliY, this.heliZ);
-    this.extras.heliRig.group.rotation.y = this.heliRotY;
-    this.extras.heliRig.group.rotation.x = THREE.MathUtils.clamp(this.heliSpeed / 120, -0.22, 0.22);
-    this.extras.heliRig.group.rotation.z = THREE.MathUtils.clamp(-turn * 0.22, -0.24, 0.24);
-    this.extras.heliRig.mainRotor.rotation.y += dt * (20 + Math.abs(this.heliSpeed) * 0.2);
-    this.extras.heliRig.tailRotor.rotation.x += dt * 32;
+    if (this.inJetMode) {
+      this.raanana.runwayJet.position.set(this.heliX, this.heliY, this.heliZ);
+      this.raanana.runwayJet.rotation.set(
+        THREE.MathUtils.clamp(-this.heliSpeed / 260, -0.18, 0.18),
+        this.heliRotY,
+        THREE.MathUtils.clamp(-turn * 0.42, -0.45, 0.45)
+      );
+      this.extras.particlePool.spawn(
+        this.heliX - Math.sin(this.heliRotY) * 7,
+        this.heliY + 0.6,
+        this.heliZ - Math.cos(this.heliRotY) * 7,
+        0,
+        0,
+        0,
+        0.95,
+        0.6,
+        0.2,
+        0.4
+      );
+    } else {
+      this.extras.heliRig.group.position.set(this.heliX, this.heliY, this.heliZ);
+      this.extras.heliRig.group.rotation.y = this.heliRotY;
+      this.extras.heliRig.group.rotation.x = THREE.MathUtils.clamp(this.heliSpeed / 120, -0.22, 0.22);
+      this.extras.heliRig.group.rotation.z = THREE.MathUtils.clamp(-turn * 0.22, -0.24, 0.24);
+      this.extras.heliRig.mainRotor.rotation.y += dt * (20 + Math.abs(this.heliSpeed) * 0.2);
+      this.extras.heliRig.tailRotor.rotation.x += dt * 32;
+    }
 
     this.state.player.x = this.heliX;
     this.state.player.y = this.heliY;
     this.state.player.z = this.heliZ;
     this.state.player.rotationY = this.heliRotY;
 
-    const kmh = Math.round(Math.abs(this.heliSpeed) * 5.2);
+    const kmh = Math.round(Math.abs(this.heliSpeed) * (this.inJetMode ? 7.8 : 5.2));
     if (kmh > this.state.openWorld.topSpeedKmh) this.state.openWorld.topSpeedKmh = kmh;
-    this.callbacks.onHeliUpdate(true, Math.min(1, (this.heliY / 80) * 0.5 + Math.abs(this.heliSpeed) / 44 * 0.5));
+    this.callbacks.onHeliUpdate(!this.inJetMode, Math.min(1, (this.heliY / 80) * 0.5 + Math.abs(this.heliSpeed) / topSpd * 0.5));
 
-    const camBack = 20;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 64, 0.08);
+    const camBack = this.inJetMode ? 28 : 20;
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.inJetMode ? 72 : 64, 0.08);
     this.camera.updateProjectionMatrix();
     this.camera.position.lerp(
-      new THREE.Vector3(this.heliX - Math.sin(this.heliRotY) * camBack, this.heliY + 8.5, this.heliZ - Math.cos(this.heliRotY) * camBack),
+      new THREE.Vector3(this.heliX - Math.sin(this.heliRotY) * camBack, this.heliY + (this.inJetMode ? 10 : 8.5), this.heliZ - Math.cos(this.heliRotY) * camBack),
       0.1
     );
     this.camera.lookAt(this.heliX, this.heliY + 1.5, this.heliZ);
     this.callbacks.onInteractPrompt(
-      this.currentLang === 'he' ? '[F] נחיתה ויציאה מהמסוק' : '[F] Land & Exit Helicopter',
-      this.currentLang === 'he' ? 'Space המראה · C/Shift ירידה' : 'Space Rise · C/Shift Descend'
+      this.inJetMode
+        ? (this.currentLang === 'he' ? '[F] נחיתה ויציאה מהמטוס' : '[F] Land & Exit Jet')
+        : (this.currentLang === 'he' ? '[F] נחיתה ויציאה מהמסוק' : '[F] Land & Exit Helicopter'),
+      this.currentLang === 'he' ? 'Space המראה · C/Shift ירידה · מזרחה = רעננה!' : 'Space Rise · C/Shift Descend · East = Ra’anana!'
     );
   }
 
@@ -1915,13 +2231,53 @@ export class AgroiseWorld3D {
       const moveHeading = this.carRotY + this.carSlipAngle * 0.5;
       const nx = this.carWorldX + Math.sin(moveHeading) * this.carSpeed * dt;
       const nz = this.carWorldZ + Math.cos(moveHeading) * this.carSpeed * dt;
-      const resolved = this.resolveCollisions(nx, nz, 2.2);
-      if (Math.hypot(resolved.x - nx, resolved.z - nz) > 0.06) this.carSpeed *= 0.28;
-      this.carWorldX = resolved.x;
-      this.carWorldZ = resolved.z;
+      const resolvedWall = this.resolveCollisions(nx, nz, 2.2);
+      const resolvedRamp = this.resolveRampCollision(resolvedWall.x, resolvedWall.z, this.carWorldY, 1.9);
+      const resolvedVeh = this.resolveDynamicVehicles(resolvedRamp.x, resolvedRamp.z, 2.15, true);
 
-      // Real 3D Stunt Ramp Launches!
-      let onRampHeight = 0;
+      if (Math.hypot(resolvedWall.x - nx, resolvedWall.z - nz) > 0.06 || resolvedRamp.blocked) {
+        this.carSpeed *= -0.25;
+        this.cameraShake = Math.max(this.cameraShake, 0.25);
+      }
+      if (resolvedVeh.hitTraffic || resolvedVeh.hitPolice) {
+        if (Math.abs(this.carSpeed) > 10) {
+          this.extras.particlePool.burst(resolvedVeh.impactX, 1.0, resolvedVeh.impactZ, 1.0, 0.72, 0.2, 12);
+          this.cameraShake = Math.max(this.cameraShake, 0.35);
+          this.callbacks.onHorn();
+          if (resolvedVeh.hitPolice) this.addWantedStar();
+        }
+        this.carSpeed *= -0.35;
+      }
+
+      this.carWorldX = resolvedVeh.x;
+      this.carWorldZ = resolvedVeh.z;
+
+      // Knock destructible cones flying on impact!
+      for (const cone of this.raanana.cones) {
+        if (!cone.active) continue;
+        if (Math.hypot(this.carWorldX - cone.x, this.carWorldZ - cone.z) < 2.8) {
+          cone.active = false;
+          const ang = Math.atan2(cone.x - this.carWorldX, cone.z - this.carWorldZ);
+          const power = Math.max(10, Math.abs(this.carSpeed) * 0.85);
+          cone.vel.set(Math.sin(ang) * power, 6.5 + Math.random() * 4, Math.cos(ang) * power);
+          cone.rotVel = (Math.random() > 0.5 ? 1 : -1) * (8 + Math.random() * 6);
+          this.extras.particlePool.burst(cone.x, 0.5, cone.z, 1.0, 0.45, 0.1, 6);
+        }
+      }
+
+      // First visit to Ra'anana reward!
+      if (this.carWorldX > BRIDGE_END_X + 4 && !this.state.openWorld.visitedRaanana) {
+        this.state.openWorld.visitedRaanana = true;
+        this.callbacks.onRewardEvent(
+          15_000,
+          4,
+          { he: '🏙️ ברוכים הבאים לרעננה! (+€15,000 גילוי עיר חדשה)', en: '🏙️ Welcome to Ra’anana! (+€15,000 Discovery Bonus)' },
+          'collect'
+        );
+      }
+
+      // Solid ramp launch check (climbing slope smoothly from front entrance only)
+      const onRampHeight = resolvedRamp.deckHeight;
       for (const r of STUNT_RAMPS) {
         const dx = this.carWorldX - r.x;
         const dz = this.carWorldZ - r.z;
@@ -1929,10 +2285,9 @@ export class AgroiseWorld3D {
         const sin = Math.sin(-r.rotY);
         const lx = dx * cos - dz * sin;
         const lz = dx * sin + dz * cos;
-        if (Math.abs(lx) < r.width * 0.55 && Math.abs(lz) < r.length * 0.55) {
+        if (Math.abs(lx) < r.width * 0.5 && Math.abs(lz) < r.length * 0.5) {
           const progress = (lz + r.length / 2) / r.length;
-          onRampHeight = Math.max(onRampHeight, progress * r.height);
-          if (progress > 0.78 && Math.abs(this.carSpeed) > 16 && !this.carAirborne) {
+          if (progress > 0.78 && Math.abs(this.carSpeed) > 15 && !this.carAirborne && !resolvedRamp.blocked) {
             this.carAirborne = true;
             this.carVelY = Math.min(18, 9.5 + Math.abs(this.carSpeed) * 0.24);
             this.carAirTimer = 0;
@@ -2066,9 +2421,27 @@ export class AgroiseWorld3D {
       const moveSpeed = isShift ? 15.2 : 9.2;
       const nx = this.state.player.x + mx * moveSpeed * dt;
       const nz = this.state.player.z + mz * moveSpeed * dt;
-      const resolved = this.resolveCollisions(nx, nz, 0.75);
-      this.state.player.x = resolved.x;
-      this.state.player.z = resolved.z;
+      const rWall = this.resolveCollisions(nx, nz, 0.75);
+      const rRamp = this.resolveRampCollision(rWall.x, rWall.z, this.state.player.y, 0.68);
+      const rVeh = this.resolveDynamicVehicles(rRamp.x, rRamp.z, 0.75, false);
+      this.state.player.x = rVeh.x;
+      this.state.player.z = rVeh.z;
+
+      if (this.grounded && rRamp.deckHeight > 0.02) {
+        this.state.player.y = THREE.MathUtils.lerp(this.state.player.y, rRamp.deckHeight, dt * 16);
+      } else if (this.grounded) {
+        this.state.player.y = THREE.MathUtils.lerp(this.state.player.y, 0, dt * 14);
+      }
+
+      if (this.state.player.x > BRIDGE_END_X + 4 && !this.state.openWorld.visitedRaanana) {
+        this.state.openWorld.visitedRaanana = true;
+        this.callbacks.onRewardEvent(
+          15_000,
+          4,
+          { he: '🏙️ ברוכים הבאים לרעננה! (+€15,000 גילוי עיר חדשה)', en: '🏙️ Welcome to Ra’anana! (+€15,000 Discovery Bonus)' },
+          'collect'
+        );
+      }
 
       if (!this.grounded) {
         this.velocityY -= 22 * dt;
@@ -2107,6 +2480,9 @@ export class AgroiseWorld3D {
     const pz = this.state.player.z;
     this.nearCar = this.vehicleMode === 'foot' && Math.hypot(px - this.carWorldX, pz - this.carWorldZ) < 4.5;
     this.nearHeli = this.vehicleMode === 'foot' && Math.hypot(px - this.heliX, pz - this.heliZ) < 6.8;
+    this.nearJet =
+      this.vehicleMode === 'foot' &&
+      Math.hypot(px - this.raanana.runwayJet.position.x, pz - this.raanana.runwayJet.position.z) < 8.8;
     this.nearBoat = this.vehicleMode === 'foot' && Math.hypot(px - 0, pz - (COAST_Z + 44)) < 12;
 
     let closest: WorldLandmark | null = null;
@@ -2120,7 +2496,9 @@ export class AgroiseWorld3D {
     }
     this.nearbyLandmark = closest;
 
-    if (this.nearHeli) {
+    if (this.nearJet) {
+      this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] המראה במטוס הסילון הפרטי (טיסה לרעננה!)' : '[E] Fly Private Jet (Fast Flight to Ra’anana!)');
+    } else if (this.nearHeli) {
       this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] טיסה במסוק הפרטי (Agroise Heli)' : '[E] Fly Private Helicopter');
     } else if (this.nearBoat) {
       this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] שיט בסירת המירוץ במרינה' : '[E] Drive Marina Speedboat');
@@ -2134,8 +2512,12 @@ export class AgroiseWorld3D {
             ? this.currentLang === 'he' ? '[E] היכנס לאצטדיון הנטוש הסודי!' : '[E] Enter Secret Abandoned Arena!'
             : this.currentLang === 'he' ? 'שער נעול — נפתח רק ביום ד׳ 04:00–05:00' : 'Locked Gate — Opens Wed 04:00–05:00'
         );
-      } else if (closest.id === 'gas_station') {
+      } else if (closest.id === 'gas_station' || closest.id === 'raanana_garage') {
         this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] מוסך טורבו, ניטרו ומחיקת משטרה' : '[E] Turbo Garage & Pay & Spray');
+      } else if (closest.id === 'bridge_gate') {
+        this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] מעבר מהיר בגשר הענק לרעננה / סע ישר מזרחה' : '[E] Quick Cross Giant Bridge to Ra’anana');
+      } else if (closest.id === 'raanana_stadium') {
+        this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] אצטדיון לויטה רעננה — שחק 3D FIFA!' : '[E] Levita Ra’anana Stadium — Play 3D FIFA!');
       } else if (closest.id === 'race_hub') {
         this.callbacks.onInteractPrompt(this.currentLang === 'he' ? '[E] הזנק מרוץ רחוב נגד השעון!' : '[E] Start Street Race!');
       } else if (closest.id === 'central_park') {
@@ -2162,26 +2544,50 @@ export class AgroiseWorld3D {
     const redOn = Math.sin(this.sirenFlashTimer) > 0;
     this.callbacks.onSirenUpdate(stars > 0 && this.state.player.interior === 'none');
 
-    const activeCount = stars === 0 ? 0 : Math.min(this.policeUnits.length, stars);
+    // Keep 4 cruisers patrolling visibly even at 0 stars; scale up to all 8 cruisers/SWAT vans during chases!
+    const activeCount = stars === 0 ? Math.min(4, this.policeUnits.length) : Math.min(this.policeUnits.length, Math.max(3, stars + 3));
     let closestCop = Infinity;
 
     this.policeUnits.forEach((p, idx) => {
-      p.redMat.color.set(stars > 0 && redOn ? '#ff2a2a' : '#450a0a');
-      p.blueMat.color.set(stars > 0 && !redOn ? '#38bdf8' : '#172554');
-      if (idx >= activeCount || this.state.player.interior !== 'none' || this.vehicleMode === 'boat' || this.vehicleMode === 'heli') {
+      p.redMat.color.set(stars > 0 && redOn ? '#ff2a2a' : idx < 4 && Math.sin(this.sirenFlashTimer * 0.4 + idx) > 0.7 ? '#b91c1c' : '#450a0a');
+      p.blueMat.color.set(stars > 0 && !redOn ? '#38bdf8' : idx < 4 && Math.sin(this.sirenFlashTimer * 0.4 + idx) < -0.7 ? '#0284c7' : '#172554');
+      if (idx >= activeCount || this.state.player.interior !== 'none' || (stars > 0 && (this.vehicleMode === 'boat' || this.vehicleMode === 'heli'))) {
         p.mesh.visible = idx < activeCount;
         return;
       }
       p.mesh.visible = true;
+      if (stars === 0) {
+        // Gentle city patrol loop along roads
+        const patrolSpeed = 10.5;
+        p.x += Math.sin(p.rotY) * patrolSpeed * dt;
+        p.z += Math.cos(p.rotY) * patrolSpeed * dt;
+        if (idx % 2 === 0 && (p.x > 180 || p.x < -180)) { p.rotY += Math.PI; p.x = THREE.MathUtils.clamp(p.x, -178, 178); }
+        if (idx % 2 === 1 && (p.z > 120 || p.z < -120)) { p.rotY += Math.PI; p.z = THREE.MathUtils.clamp(p.z, -118, 118); }
+        if (Math.random() < dt * 0.25) p.rotY += Math.PI / 2;
+        p.mesh.position.set(p.x, 0.14, p.z);
+        p.mesh.rotation.y = p.rotY;
+        return;
+      }
       const dx = this.state.player.x - p.x;
       const dz = this.state.player.z - p.z;
       const dist = Math.hypot(dx, dz);
       closestCop = Math.min(closestCop, dist);
-      p.rotY = Math.atan2(dx, dz);
-      const chaseSpeed = 14 + stars * 3.4;
-      if (dist > 4.2) {
-        p.x += Math.sin(p.rotY) * chaseSpeed * dt;
-        p.z = Math.min(COAST_Z + 12, p.z + Math.cos(p.rotY) * chaseSpeed * dt);
+      // Patrol gently or converge cleanly toward player (through bridge corridor if crossing cities)
+      let targetX = this.state.player.x;
+      let targetZ = this.state.player.z;
+      if ((p.x < BRIDGE_START_X && targetX > BRIDGE_END_X) || (p.x > BRIDGE_END_X && targetX < BRIDGE_START_X)) {
+        targetX = p.x < BRIDGE_START_X ? BRIDGE_START_X + 10 : BRIDGE_END_X - 10;
+        targetZ = 0;
+      }
+      const adx = targetX - p.x;
+      const adz = targetZ - p.z;
+      p.rotY = Math.atan2(adx, adz);
+      const chaseSpeed = 14 + stars * 3.2;
+      if (dist > 4.6) {
+        p.x = THREE.MathUtils.clamp(p.x + Math.sin(p.rotY) * chaseSpeed * dt, -WORLD_HALF_SIZE + 8, WORLD_EAST_LIMIT - 10);
+        const maxCopZ = p.x > BRIDGE_END_X ? 116 : p.x > BRIDGE_START_X ? 8.2 : COAST_Z + 12;
+        const minCopZ = p.x > BRIDGE_END_X ? -116 : p.x > BRIDGE_START_X ? -8.2 : -WORLD_HALF_SIZE + 8;
+        p.z = THREE.MathUtils.clamp(p.z + Math.cos(p.rotY) * chaseSpeed * dt, minCopZ, maxCopZ);
       }
       p.mesh.position.set(p.x, 0.14, p.z);
       p.mesh.rotation.y = p.rotY;

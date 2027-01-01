@@ -137,7 +137,8 @@ export function createViceSkyDome(): SkyDomeHandle {
     `,
   });
 
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(430, 32, 20), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 20), mat);
+  mesh.frustumCulled = false;
   return { mesh, uniforms };
 }
 
@@ -163,7 +164,7 @@ export function createGLSLOcean(coastZ: number): OceanShaderHandle {
     uSkyColor: { value: new THREE.Color('#ffbd73') },
   };
 
-  const geo = new THREE.PlaneGeometry(660, 260, 72, 28);
+  const geo = new THREE.PlaneGeometry(1600, 320, 88, 30);
   geo.rotateX(-Math.PI / 2);
 
   const mat = new THREE.ShaderMaterial({
@@ -228,7 +229,7 @@ export function createGLSLOcean(coastZ: number): OceanShaderHandle {
   });
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, -0.25, coastZ + 148);
+  mesh.position.set(240, -0.25, coastZ + 148);
   return { mesh, uniforms };
 }
 

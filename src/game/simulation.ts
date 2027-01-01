@@ -4,6 +4,7 @@ import type {
   CrisisEvent,
   Fixture,
   FootballPlayer,
+  FormationId,
   GameState,
   InventoryItem,
   LocalizedText,
@@ -311,7 +312,7 @@ function onNewDay(state: GameState): SimToast[] {
   const pendingOther = state.fixtures.filter(
     (f) => !f.played && f.day <= day && f.homeClubId !== state.ownedClubId && f.awayClubId !== state.ownedClubId
   );
-  for (const fx of pendingOther.slice(0, 3)) {
+  for (const fx of pendingOther.slice(0, 7)) {
     simulateFixtureInstant(state, fx);
   }
 
@@ -532,10 +533,14 @@ export function upgradeBusiness(state: GameState, businessId: string): SimToast 
   return { kind: 'success', text: { he: `${b.name.he} שודרג לרמה ${b.level}!`, en: `${b.name.en} upgraded to Lv ${b.level}!` } };
 }
 
+export function getClubTakeoverPrice(club: Club): number {
+  return Math.round((120_000 + Math.pow(Math.max(30, club.reputation) / 40, 2.5) * 140_000) / 10_000) * 10_000;
+}
+
 export function buyClub(state: GameState, clubId: string): SimToast {
   const club = state.clubs.find((c) => c.id === clubId);
   if (!club) return { kind: 'warn', text: { he: 'מועדון לא נמצא', en: 'Club not found' } };
-  const price = clubId === 'ironi_tiberias' ? 180_000 : clubId === 'hapoel_galil' ? 380_000 : 850_000;
+  const price = getClubTakeoverPrice(club);
   if (state.personalCashEur < price) {
     return { kind: 'warn', text: { he: `נדרשים €${price.toLocaleString()} הון אישי לרכישת המועדון`, en: `Need €${price.toLocaleString()} personal capital` } };
   }
@@ -1078,4 +1083,98 @@ export function simulateFixtureInstant(state: GameState, fx: Fixture): void {
 
 export function getLandmarkById(id: string) {
   return LANDMARKS.find((l) => l.id === id) ?? null;
+}
+
+export function upgradeFacility(
+  state: GameState,
+  facility: 'training' | 'youth' | 'medical' | 'innovation'
+): SimToast {
+  const club = getOwnedClub(state);
+  if (!club) return { kind: 'warn', text: { he: 'רכוש מועדון קודם', en: 'Own a club first' } };
+  const map = {
+    training: { key: 'trainingLevel' as const, he: 'מתקני אימונים', en: 'Training Center', base: 280_000 },
+    youth: { key: 'youthLevel' as const, he: 'אקדמיית נוער', en: 'Youth Academy', base: 240_000 },
+    medical: { key: 'medicalLevel' as const, he: 'מרכז רפואי', en: 'Medical Center', base: 220_000 },
+    innovation: { key: 'innovationLevel' as const, he: 'מעבדת דאטה ו-AI', en: 'Data & AI Lab', base: 320_000 },
+  }[facility];
+  const current = club[map.key];
+  if (current >= 5) return { kind: 'info', text: { he: `${map.he} כבר ברמה 5!`, en: `${map.en} already max Lv 5!` } };
+  const cost = current * map.base;
+  if (club.budgetEur < cost) {
+    return { kind: 'warn', text: { he: `נדרשים €${cost.toLocaleString()} בתקציב המועדון`, en: `Need €${cost.toLocaleString()} in club budget` } };
+  }
+  club.budgetEur -= cost;
+  club[map.key] = current + 1;
+  club.reputation = Math.min(100, club.reputation + 2);
+  if (facility === 'medical') {
+    for (const p of getClubPlayers(state, club.id)) p.fitness = Math.min(100, p.fitness + 8);
+  }
+  addLedger(state, 'club', -cost, { he: `שדרוג ${map.he} לרמה ${current + 1}`, en: `Upgraded ${map.en} to Lv ${current + 1}` });
+  return { kind: 'success', text: { he: `${map.he} שודרג לרמה ${current + 1}!`, en: `${map.en} upgraded to Lv ${current + 1}!` } };
+}
+
+export const STAFF_MARKET_POOL: Array<{
+  name: string;
+  role: 'head_coach' | 'sporting_director' | 'head_scout' | 'chief_medic';
+  rating: number;
+  salaryWeeklyEur: number;
+  philosophy: LocalizedText;
+}> = [
+  { name: 'רועי קלינגר', role: 'head_coach', rating: 76, salaryWeeklyEur: 12_500, philosophy: { he: 'התקפה מהירה ו-4-3-3', en: 'High-tempo 4-3-3 attack' } },
+  { name: 'מיגל סילבה', role: 'head_coach', rating: 82, salaryWeeklyEur: 21_000, philosophy: { he: 'לחץ גבוה והחזקת כדור', en: 'High press & possession' } },
+  { name: 'עידו בן־דוד', role: 'sporting_director', rating: 74, salaryWeeklyEur: 6_800, philosophy: { he: 'ניהול רכש וטקטיקה', en: 'Transfers & tactical vision' } },
+  { name: 'לוקה מורטי', role: 'head_scout', rating: 80, salaryWeeklyEur: 8_200, philosophy: { he: 'איתור כשרונות צעירים באירופה', en: 'European wonderkid discovery' } },
+  { name: 'ד״ר נועה אלמוג', role: 'chief_medic', rating: 79, salaryWeeklyEur: 7_500, philosophy: { he: 'מניעת פציעות והתאוששות מהירה', en: 'Injury prevention & recovery' } },
+  { name: 'שחר אברהם', role: 'head_scout', rating: 75, salaryWeeklyEur: 6_200, philosophy: { he: 'פיתוח שחקני בית לבוגרים', en: 'Academy pathway development' } },
+];
+
+export function hireStaff(state: GameState, poolIndex: number): SimToast {
+  const club = getOwnedClub(state);
+  const candidate = STAFF_MARKET_POOL[poolIndex];
+  if (!club || !candidate) return { kind: 'warn', text: { he: 'רכוש מועדון תחילה', en: 'Own a club first' } };
+  if (club.staff.some((s) => s.name === candidate.name)) {
+    return { kind: 'info', text: { he: `${candidate.name} כבר בצוות`, en: `${candidate.name} is already on staff` } };
+  }
+  const signingFee = candidate.salaryWeeklyEur * 3;
+  if (club.budgetEur < signingFee) {
+    return { kind: 'warn', text: { he: `דמי חתימה: €${signingFee.toLocaleString()}`, en: `Signing fee: €${signingFee.toLocaleString()}` } };
+  }
+  club.budgetEur -= signingFee;
+  club.staff.push({
+    id: `st_${Date.now()}_${poolIndex}`,
+    name: candidate.name,
+    role: candidate.role,
+    rating: candidate.rating,
+    salaryWeeklyEur: candidate.salaryWeeklyEur,
+    morale: 85,
+    philosophy: candidate.philosophy,
+  });
+  addLedger(state, 'club', -signingFee, { he: `החתמת איש צוות: ${candidate.name}`, en: `Hired staff: ${candidate.name}` });
+  return { kind: 'success', text: { he: `${candidate.name} הצטרף לצוות המקצועי!`, en: `${candidate.name} joined your staff!` } };
+}
+
+export function fireStaff(state: GameState, staffId: string): SimToast {
+  const club = getOwnedClub(state);
+  if (!club) return { kind: 'warn', text: { he: 'אין מועדון בבעלותך', en: 'No owned club' } };
+  const idx = club.staff.findIndex((s) => s.id === staffId);
+  if (idx < 0) return { kind: 'warn', text: { he: 'איש צוות לא נמצא', en: 'Staff member not found' } };
+  const [removed] = club.staff.splice(idx, 1);
+  return { kind: 'info', text: { he: `${removed.name} שוחרר מהצוות`, en: `${removed.name} released from staff` } };
+}
+
+export function setFormation(state: GameState, formation: FormationId): SimToast {
+  state.formation = formation;
+  return { kind: 'success', text: { he: `המערך עודכן ל-${formation}!`, en: `Formation set to ${formation}!` } };
+}
+
+export function getTopScorers(state: GameState, limit = 12): Array<{ player: FootballPlayer; club: Club | undefined }> {
+  const euroIds = new Set(['fc_barcelona', 'arsenal_north', 'milano_calcio']);
+  return [...state.players]
+    .filter((p) => !euroIds.has(p.clubId) && (p.goals > 0 || p.rating >= 64))
+    .sort((a, b) => (b.goals !== a.goals ? b.goals - a.goals : b.rating - a.rating))
+    .slice(0, limit)
+    .map((player) => ({
+      player,
+      club: state.clubs.find((c) => c.id === player.clubId),
+    }));
 }

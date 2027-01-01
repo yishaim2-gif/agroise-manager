@@ -433,6 +433,14 @@ export interface ClockState {
 export type RadioStation = 'off' | 'stadium' | 'chill' | 'synth';
 export type VehicleMode = 'foot' | 'car' | 'heli' | 'boat';
 
+export type FormationId = '4-3-3' | '4-4-2' | '4-2-3-1' | '3-5-2';
+
+export interface ActionLogEntry {
+  ts: number;
+  day: number;
+  text: string;
+}
+
 export interface OpenWorldStats {
   nitroLevel: number; // 1-3
   carPaintColor: string | null;
@@ -446,6 +454,9 @@ export interface OpenWorldStats {
   streetGoalsScored: number;
   speedTrapsTriggered: number;
   radioStation: RadioStation;
+  visitedRaanana?: boolean;
+  fifaWins?: number;
+  fifaGoals?: number;
 }
 
 export interface GameState {
@@ -453,6 +464,9 @@ export interface GameState {
   createdAt: number;
   updatedAt: number;
   started: boolean;
+  username?: string;
+  formation?: FormationId;
+  actionLog?: ActionLogEntry[];
   startPath: StartPath;
   player: PlayerAvatarState;
   clock: ClockState;

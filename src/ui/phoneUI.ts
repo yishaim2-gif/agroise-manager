@@ -1,4 +1,4 @@
-import type { GameState, PhoneAppId } from '../core/types';
+import type { FormationId, GameState, PhoneAppId } from '../core/types';
 import {
   APP_LABELS,
   DEV_STATUS_MATRIX,
@@ -14,7 +14,9 @@ import {
   NAMING_RIGHTS_OFFERS,
   SPONSOR_OFFERS,
 } from '../data/worldData';
+import { getClubCrestSvg } from '../data/clubCrests';
 import {
+  STAFF_MARKET_POOL,
   advanceGameTime,
   attemptTransferBuy,
   bookFlight,
@@ -24,29 +26,40 @@ import {
   buyResidence,
   buyVehicle,
   computeNetWorthEur,
+  fireStaff,
   getClubPlayers,
+  getClubTakeoverPrice,
   getNextPlayerFixture,
   getOwnedClub,
   getStadiumCooldownRemainingSec,
+  getTopScorers,
+  hireStaff,
   isTransferWindowOpen,
   repayLoan,
   sellPlayer,
+  setFormation,
   signAgencyClient,
   signNamingRights,
   signSponsor,
   takeLoan,
   upgradeBusiness,
+  upgradeFacility,
   upgradeStadium,
   type SimToast,
 } from '../game/simulation';
 import {
   deleteSlot,
+  deleteUsernameProfile,
   exportSaveJson,
   importSaveJson,
   listSaveSlots,
+  listUsernameProfiles,
   loadBackup,
+  loadForUsername,
   loadFromSlot,
+  saveForUsername,
   saveToSlot,
+  setActiveUsername,
   type SaveSlotId,
 } from '../core/saveManager';
 import { drawCityMap, hitTestMapLandmark } from './mapCanvas';
@@ -56,6 +69,7 @@ export interface PhoneCallbacks {
   onToast: (toast: SimToast) => void;
   onStateChanged: () => void;
   onStartMatch: () => void;
+  onStartFifaMatch: () => void;
   onTeleport: (landmarkId: string) => void;
   onLoadState: (newState: GameState) => void;
   onSoundChange: () => void;
@@ -113,7 +127,7 @@ const INV_EMOJIS: Record<string, string> = {
 export class PhoneOverlay {
   private backdrop: HTMLElement | null = null;
   private activeApp: PhoneAppId = 'club';
-  private clubTab: 'overview' | 'squad' | 'transfers' | 'stadium' | 'table' = 'overview';
+  private clubTab: 'overview' | 'squad' | 'transfers' | 'tactics' | 'staff' | 'stadium' | 'table' = 'overview';
   private state: GameState;
   private hooks: PhoneCallbacks;
   private cdInterval: number | null = null;
@@ -305,7 +319,7 @@ export class PhoneOverlay {
             : 'Click any landmark to activate 3D Waze navigation (secret locations remain hidden until discovered!).'
         }
       </p>
-      <canvas class="map-full-canvas" id="ph-map-canvas" width="600" height="600"></canvas>
+      <canvas class="map-full-canvas" id="ph-map-canvas" width="820" height="420"></canvas>
       <div class="grid-cards" style="margin-top:14px;">
         ${LANDMARKS.filter((l) => (!l.secret || this.state.secretStadiumDiscovered) && l.category !== 'bus')
           .map(
@@ -505,18 +519,21 @@ export class PhoneOverlay {
     if (!club) {
       return `
         <div class="card gold-ring" style="margin-bottom:14px;">
-          <h3>${lang === 'he' ? 'התחלת ללא מועדון — בחר את ההשתלטות הראשונה שלך!' : 'Self-Made Mode — Choose Your First Club Takeover!'}</h3>
-          <p>${lang === 'he' ? 'צבור הון אישי מעסקים ומהשקעות ורכוש את המועדון הראשון שלך.' : 'Grow personal wealth via businesses and acquire your first football club.'}</p>
+          <h3>${lang === 'he' ? 'התחלת ללא מועדון — בחר מועדון מליגת העל!' : 'Self-Made Mode — Choose Any Israeli Premier League Club!'}</h3>
+          <p>${lang === 'he' ? 'צבור הון אישי מעסקים ומהשקעות ורכוש כל אחד מ־14 המועדונים.' : 'Grow personal wealth via businesses and acquire any of the 14 clubs.'}</p>
         </div>
         <div class="grid-cards">
           ${s.clubs
-            .slice(0, 3)
+            .slice(0, 14)
             .map((c) => {
-              const price = c.id === 'ironi_tiberias' ? 180_000 : c.id === 'hapoel_galil' ? 380_000 : 850_000;
+              const price = getClubTakeoverPrice(c);
               return `
               <div class="card">
-                <div class="row-between">
-                  <h3>${lt(c.name, lang)}</h3>
+                <div class="row-between" style="align-items:center;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    ${getClubCrestSvg(c.id, 34)}
+                    <h3 style="margin:0;">${lt(c.name, lang)}</h3>
+                  </div>
                   <span class="tag sky">${lt(UI.reputation, lang)} ${c.reputation}</span>
                 </div>
                 <p>${lt(c.city, lang)} · ${lang === 'he' ? 'תקציב:' : 'Budget:'} ${formatMoney(c.budgetEur, cur, true, lang)}</p>
@@ -541,17 +558,34 @@ export class PhoneOverlay {
       tabHtml = `
         <div class="grid-cards" style="margin-bottom:14px;">
           <div class="card gold-ring">
-            <h3>${lt(club.name, lang)} (${club.shortCode})</h3>
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px;">
+              ${getClubCrestSvg(club.id, 46)}
+              <div>
+                <h3 style="margin:0;">${lt(club.name, lang)} (${club.shortCode})</h3>
+                <small style="color:var(--text-muted);">${lt(club.city, lang)} · ${lang === 'he' ? 'מערך:' : 'Formation:'} <strong>${s.formation ?? '4-3-3'}</strong></small>
+              </div>
+            </div>
             <p>${lt(UI.reputation, lang)}: <strong>${club.reputation}</strong> · ${lang === 'he' ? 'ביטחון הנהלה:' : 'Board:'} <strong>${club.boardConfidence}%</strong></p>
             <p>${lang === 'he' ? 'אוהדים:' : 'Fans:'} <strong>${club.fanCount.toLocaleString()}</strong> · ${lang === 'he' ? 'נאמנות:' : 'Loyalty:'} <strong>${club.fanLoyalty}%</strong></p>
             <p>${lang === 'he' ? 'תקציב מועדון:' : 'Club Cash:'} <strong style="color:#6ee7b7">${formatMoney(club.budgetEur, cur, true, lang)}</strong></p>
+            <p style="font-size:12px;color:#facc15;margin-top:4px;">🏆 FIFA 3D: ${s.openWorld.fifaWins ?? 0} ${lang === 'he' ? 'ניצחונות' : 'wins'} · ${s.openWorld.fifaGoals ?? 0} ${lang === 'he' ? 'שערים' : 'goals'}</p>
           </div>
           <div class="card">
             <h3>⚽ ${lang === 'he' ? 'המשחק הבא' : 'Next Matchday'}</h3>
             ${
               nextFx
-                ? `<p>${lt(s.clubs.find((c) => c.id === nextFx.homeClubId)!.name, lang)} vs ${lt(s.clubs.find((c) => c.id === nextFx.awayClubId)!.name, lang)} (${lt(UI.day, lang)} ${nextFx.day})</p>
-                   <button class="btn btn-primary" id="club-play-match">🏟️ ${lang === 'he' ? 'צפה במשחק חי באצטדיון' : 'Watch Live Match'}</button>`
+                ? `<p style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    ${getClubCrestSvg(nextFx.homeClubId, 24)}
+                    <strong>${lt(s.clubs.find((c) => c.id === nextFx.homeClubId)!.name, lang)}</strong>
+                    <span>vs</span>
+                    ${getClubCrestSvg(nextFx.awayClubId, 24)}
+                    <strong>${lt(s.clubs.find((c) => c.id === nextFx.awayClubId)!.name, lang)}</strong>
+                    <span class="tag sky">${lt(UI.day, lang)} ${nextFx.day}</span>
+                   </p>
+                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                     <button class="btn btn-gold" id="club-play-fifa">🎮 ${lang === 'he' ? 'שחק בעצמך (3D FIFA)' : 'Play 3D FIFA Match'}</button>
+                     <button class="btn btn-primary" id="club-play-match">🏟️ ${lang === 'he' ? 'צפה במשחק חי באצטדיון' : 'Watch Live Match'}</button>
+                   </div>`
                 : `<p>${lang === 'he' ? 'כל המשחקים הושלמו לעונה זו.' : 'Season fixtures completed.'}</p>`
             }
           </div>
@@ -635,6 +669,65 @@ export class PhoneOverlay {
           </table>
         </div>
       `;
+    } else if (this.clubTab === 'tactics') {
+      const formations: FormationId[] = ['4-3-3', '4-4-2', '4-2-3-1', '3-5-2'];
+      const activeF = s.formation ?? '4-3-3';
+      const facs: Array<{ key: 'training' | 'youth' | 'medical' | 'innovation'; lv: number; base: number; label: string }> = [
+        { key: 'training', lv: club.trainingLevel, base: 280_000, label: lang === 'he' ? 'מתקני אימונים' : 'Training Center' },
+        { key: 'youth', lv: club.youthLevel, base: 240_000, label: lang === 'he' ? 'אקדמיית נוער' : 'Youth Academy' },
+        { key: 'medical', lv: club.medicalLevel, base: 220_000, label: lang === 'he' ? 'מרכז רפואי' : 'Medical Center' },
+        { key: 'innovation', lv: club.innovationLevel, base: 320_000, label: lang === 'he' ? 'מעבדת דאטה ו-AI' : 'Data & AI Lab' },
+      ];
+      tabHtml = `
+        <div class="card gold-ring" style="margin-bottom:14px;">
+          <h3>🧭 ${lang === 'he' ? 'מערך טקטי (משפיע על משחק ה-3D FIFA!)' : 'Tactical Formation (Applied in 3D FIFA!)'}</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            ${formations.map((fm) => `<button class="btn ${activeF === fm ? 'btn-gold' : ''}" data-formation="${fm}">${fm}</button>`).join('')}
+          </div>
+        </div>
+        <div class="grid-cards">
+          ${facs
+            .map(
+              (f) => `
+            <div class="card">
+              <div class="row-between"><strong>${f.label}</strong><span class="tag sky">Lv ${f.lv}/5</span></div>
+              <div class="progress-track" style="margin:8px 0;"><div class="progress-fill" style="width:${(f.lv / 5) * 100}%"></div></div>
+              <button class="btn btn-primary" data-upg-fac="${f.key}" ${f.lv >= 5 ? 'disabled' : ''}>
+                ${f.lv >= 5 ? 'MAX' : `${lt(UI.upgrade, lang)} · ${formatMoney(f.lv * f.base, cur, true, lang)}`}
+              </button>
+            </div>`
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (this.clubTab === 'staff') {
+      tabHtml = `
+        <h3 style="margin-bottom:8px;">👔 ${lang === 'he' ? 'צוות מקצועי פעיל' : 'Active Staff'} (${club.staff.length})</h3>
+        <div class="grid-cards" style="margin-bottom:16px;">
+          ${club.staff
+            .map(
+              (st) => `
+            <div class="card owned">
+              <div class="row-between"><strong>${st.name}</strong><span class="tag">${st.rating} OVR</span></div>
+              <p>${st.role.replace('_', ' ')} · ${formatMoney(st.salaryWeeklyEur, cur, true, lang)}/${lang === 'he' ? 'שב' : 'wk'}</p>
+              <button class="btn btn-danger" data-fire-staff="${st.id}">${lang === 'he' ? 'שחרר' : 'Release'}</button>
+            </div>`
+            )
+            .join('')}
+        </div>
+        <h3 style="margin-bottom:8px;">➕ ${lang === 'he' ? 'שוק המאמנים והסקאוטים' : 'Staff Market'}</h3>
+        <div class="grid-cards">
+          ${STAFF_MARKET_POOL.map(
+            (cand, idx) => `
+            <div class="card">
+              <div class="row-between"><strong>${cand.name}</strong><span class="tag sky">${cand.rating} OVR</span></div>
+              <p>${lt(cand.philosophy, lang)}</p>
+              <p>${formatMoney(cand.salaryWeeklyEur, cur, true, lang)}/${lang === 'he' ? 'שב' : 'wk'}</p>
+              <button class="btn btn-primary" data-hire-staff="${idx}">${lang === 'he' ? 'החתם' : 'Hire'} · ${formatMoney(cand.salaryWeeklyEur * 3, cur, true, lang)}</button>
+            </div>`
+          ).join('')}
+        </div>
+      `;
     } else if (this.clubTab === 'stadium') {
       const upCost = club.stadiumLevel * 450_000;
       tabHtml = `
@@ -649,19 +742,44 @@ export class PhoneOverlay {
         </div>
       `;
     } else {
-      const sorted = [...s.clubs].sort((a, b) => b.points - a.points || b.gf - b.ga - (a.gf - a.ga));
+      const israeliIds = s.clubs.slice(0, 14).map((c) => c.id);
+      const sorted = s.clubs
+        .filter((c) => israeliIds.includes(c.id))
+        .sort((a, b) => b.points - a.points || b.gf - b.ga - (a.gf - a.ga));
+      const topScorers = getTopScorers(s, 8);
       tabHtml = `
+        <h3 style="margin-bottom:8px;">🇮🇱 ${lang === 'he' ? 'טבלת ליגת העל (14 קבוצות)' : 'Israeli Premier League Table (14 Clubs)'}</h3>
+        <div style="overflow-x:auto;margin-bottom:16px;">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>${lang === 'he' ? 'מועדון' : 'Club'}</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>PTS</th></tr></thead>
+            <tbody>
+              ${sorted
+                .map(
+                  (c, i) => `
+                <tr style="${c.id === club.id ? 'background:rgba(16,185,129,0.16);' : ''}">
+                  <td>${i + 1}</td>
+                  <td><div style="display:flex;align-items:center;gap:8px;">${getClubCrestSvg(c.id, 22)}<strong>${lt(c.name, lang)}</strong></div></td>
+                  <td>${c.played}</td><td>${c.wins}</td><td>${c.draws}</td><td>${c.losses}</td>
+                  <td>${c.gf - c.ga}</td><td><strong>${c.points}</strong></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin-bottom:8px;">👟 ${lang === 'he' ? 'מלכי השערים' : 'Top Scorers'}</h3>
         <table class="data-table">
-          <thead><tr><th>#</th><th>${lang === 'he' ? 'מועדון' : 'Club'}</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>PTS</th></tr></thead>
+          <thead><tr><th>#</th><th>${lang === 'he' ? 'שחקן' : 'Player'}</th><th>${lang === 'he' ? 'קבוצה' : 'Club'}</th><th>⚽</th><th>OVR</th></tr></thead>
           <tbody>
-            ${sorted
+            ${topScorers
               .map(
-                (c, i) => `
-              <tr style="${c.id === club.id ? 'background:rgba(16,185,129,0.14);' : ''}">
+                (t, i) => `
+              <tr>
                 <td>${i + 1}</td>
-                <td><strong>${lt(c.name, lang)}</strong></td>
-                <td>${c.played}</td><td>${c.wins}</td><td>${c.draws}</td><td>${c.losses}</td>
-                <td>${c.gf - c.ga}</td><td><strong>${c.points}</strong></td>
+                <td><strong>${t.player.name}</strong></td>
+                <td>${t.club ? `<span style="display:inline-flex;align-items:center;gap:6px;">${getClubCrestSvg(t.club.id, 18)}${lt(t.club.name, lang)}</span>` : '—'}</td>
+                <td><strong>${t.player.goals}</strong></td>
+                <td>${t.player.rating}</td>
               </tr>`
               )
               .join('')}
@@ -672,13 +790,15 @@ export class PhoneOverlay {
 
     return `
       <div class="subtabs">
-        ${(['overview', 'squad', 'transfers', 'stadium', 'table'] as const)
+        ${(['overview', 'squad', 'transfers', 'tactics', 'staff', 'stadium', 'table'] as const)
           .map(
             (t) => `<button class="subtab ${this.clubTab === t ? 'active' : ''}" data-club-tab="${t}">
               ${
                 t === 'overview' ? (lang === 'he' ? 'סקירה' : 'Overview')
                 : t === 'squad' ? (lang === 'he' ? 'סגל' : 'Squad')
                 : t === 'transfers' ? (lang === 'he' ? 'העברות' : 'Transfers')
+                : t === 'tactics' ? (lang === 'he' ? 'טקטיקה' : 'Tactics')
+                : t === 'staff' ? (lang === 'he' ? 'צוות' : 'Staff')
                 : t === 'stadium' ? (lang === 'he' ? 'אצטדיון' : 'Stadium')
                 : (lang === 'he' ? 'טבלה' : 'Table')
               }
@@ -900,8 +1020,39 @@ export class PhoneOverlay {
     const lang = this.state.settings.language;
     const saved = listSaveSlots();
     const slots: SaveSlotId[] = ['auto', 'slot1', 'slot2', 'slot3'];
+    const profiles = listUsernameProfiles();
+    const activeUser = this.state.username || this.state.player.name || 'guest';
+    const actionLog = (this.state.actionLog ?? []).slice(0, 14);
 
     return `
+      <div class="card gold-ring" style="margin-bottom:14px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <h3 style="margin:0;">👤 ${lang === 'he' ? 'פרופיל שמירה חיצוני (ללא הרשמה)' : 'External Username Vault (No Signup)'}</h3>
+            <p style="margin:4px 0 0;color:var(--text-muted);">${lang === 'he' ? 'משתמש פעיל:' : 'Active username:'} <strong style="color:#facc15;">${activeUser}</strong> · ${lang === 'he' ? 'שמירה כפולה: LocalStorage + IndexedDB' : 'Dual persist: LocalStorage + IndexedDB'}</p>
+          </div>
+          <button class="btn btn-gold" id="btn-save-profile">💾 ${lang === 'he' ? 'שמור לפרופיל שלי' : 'Save to Profile'}</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <input id="inp-switch-username" type="text" placeholder="${lang === 'he' ? 'הקלד שם משתמש חדש/קיים...' : 'Switch/save username...'}" value="${activeUser}" style="flex:1;min-width:160px;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:rgba(15,23,42,0.85);color:#fff;" />
+          <button class="btn btn-primary" id="btn-switch-profile">${lang === 'he' ? 'החלף / טען משתמש' : 'Switch / Load'}</button>
+        </div>
+        ${
+          profiles.length > 0
+            ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+                ${profiles
+                  .map(
+                    (pf) => `<span class="tag" style="display:inline-flex;align-items:center;gap:6px;padding:5px 8px;">
+                      <button class="btn" style="padding:2px 6px;font-size:11px;" data-load-user="${pf.username}">👤 ${pf.username} (D${pf.day})</button>
+                      <button class="btn btn-danger" style="padding:1px 5px;font-size:10px;" data-del-user="${pf.username}">✕</button>
+                    </span>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </div>
+
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
         <button class="btn btn-gold" id="btn-export-json">⬇️ ${lang === 'he' ? 'ייצוא גיבוי JSON' : 'Export JSON Backup'}</button>
         <label class="btn" style="cursor:pointer;">
@@ -910,7 +1061,7 @@ export class PhoneOverlay {
         </label>
         <button class="btn" id="btn-restore-backup">♻️ ${lang === 'he' ? 'שחזר מגיבוי אוטומטי' : 'Restore Backup'}</button>
       </div>
-      <div class="grid-cards">
+      <div class="grid-cards" style="margin-bottom:14px;">
         ${slots
           .map((slot) => {
             const meta = saved.find((x) => x.slot === slot);
@@ -931,6 +1082,16 @@ export class PhoneOverlay {
             </div>`;
           })
           .join('')}
+      </div>
+      <div class="card">
+        <h3>📜 ${lang === 'he' ? `יומן פעולות של ${activeUser}` : `Action Log (${activeUser})`}</h3>
+        ${
+          actionLog.length === 0
+            ? `<p style="color:var(--text-muted);">${lang === 'he' ? 'עדיין לא נרשמו פעולות.' : 'No actions recorded yet.'}</p>`
+            : `<ul style="margin:6px 0 0;padding-inline-start:18px;font-size:12px;line-height:1.7;">
+                ${actionLog.map((e) => `<li><strong>${lt(UI.day, lang)} ${e.day}:</strong> ${e.text}</li>`).join('')}
+              </ul>`
+        }
       </div>
     `;
   }
@@ -1092,10 +1253,42 @@ export class PhoneOverlay {
         this.render();
       })
     );
+    root.querySelector('#club-play-fifa')?.addEventListener('click', () => {
+      this.close();
+      this.hooks.onStartFifaMatch();
+    });
     root.querySelector('#club-play-match')?.addEventListener('click', () => {
       this.close();
       this.hooks.onStartMatch();
     });
+    root.querySelectorAll<HTMLButtonElement>('[data-formation]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.hooks.onToast(setFormation(s, b.dataset.formation as FormationId));
+        this.hooks.onStateChanged();
+        this.render();
+      })
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-upg-fac]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.hooks.onToast(upgradeFacility(s, b.dataset.upgFac as 'training' | 'youth' | 'medical' | 'innovation'));
+        this.hooks.onStateChanged();
+        this.render();
+      })
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-hire-staff]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.hooks.onToast(hireStaff(s, Number(b.dataset.hireStaff)));
+        this.hooks.onStateChanged();
+        this.render();
+      })
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-fire-staff]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.hooks.onToast(fireStaff(s, b.dataset.fireStaff!));
+        this.hooks.onStateChanged();
+        this.render();
+      })
+    );
     root.querySelectorAll<HTMLButtonElement>('[data-sponsor]').forEach((b) =>
       b.addEventListener('click', () => {
         this.hooks.onToast(signSponsor(s, Number(b.dataset.sponsor)));
@@ -1190,7 +1383,55 @@ export class PhoneOverlay {
       })
     );
 
-    // Saves
+    // Saves + External Username Profile Vault
+    root.querySelector('#btn-save-profile')?.addEventListener('click', () => {
+      const uname = (s.username || s.player.name || 'guest').trim();
+      s.username = uname;
+      setActiveUsername(uname);
+      const ok = saveForUsername(s, uname);
+      this.hooks.onToast({
+        kind: ok ? 'success' : 'warn',
+        text: ok
+          ? { he: `הפעולות נשמרו תחת המשתמש "${uname}"!`, en: `Saved under username "${uname}"!` }
+          : { he: 'השמירה נכשלה', en: 'Save failed' },
+      });
+      this.render();
+    });
+    root.querySelector('#btn-switch-profile')?.addEventListener('click', () => {
+      const input = root.querySelector('#inp-switch-username') as HTMLInputElement | null;
+      const uname = (input?.value ?? '').trim();
+      if (!uname) return;
+      const existing = loadForUsername(uname);
+      if (existing) {
+        setActiveUsername(uname);
+        this.hooks.onLoadState(existing);
+        this.hooks.onToast({ kind: 'success', text: { he: `נטען פרופיל "${uname}"!`, en: `Loaded profile "${uname}"!` } });
+      } else {
+        s.username = uname;
+        setActiveUsername(uname);
+        saveForUsername(s, uname);
+        this.hooks.onStateChanged();
+        this.hooks.onToast({ kind: 'info', text: { he: `נוצר פרופיל חדש "${uname}" ונשמר!`, en: `Created & saved profile "${uname}"!` } });
+        this.render();
+      }
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-load-user]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const uname = b.dataset.loadUser!;
+        const loaded = loadForUsername(uname);
+        if (loaded) {
+          setActiveUsername(uname);
+          this.hooks.onLoadState(loaded);
+          this.hooks.onToast({ kind: 'success', text: { he: `נטען פרופיל "${uname}"!`, en: `Loaded profile "${uname}"!` } });
+        }
+      })
+    );
+    root.querySelectorAll<HTMLButtonElement>('[data-del-user]').forEach((b) =>
+      b.addEventListener('click', () => {
+        deleteUsernameProfile(b.dataset.delUser!);
+        this.render();
+      })
+    );
     root.querySelectorAll<HTMLButtonElement>('[data-save-slot]').forEach((b) =>
       b.addEventListener('click', () => {
         const ok = saveToSlot(s, b.dataset.saveSlot as SaveSlotId);
